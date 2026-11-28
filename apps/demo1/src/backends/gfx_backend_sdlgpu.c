@@ -1,4 +1,4 @@
-#include "gfx_sdl_gpu.h"
+#include "gfx_backend_sdlgpu.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -48,16 +48,16 @@ typedef struct {
 typedef struct {
 	gfx_backend_t         base;
 	SDL_GPUDevice        *device;
-	gpu_window_t          windows[GFX_SDL_GPU_MAX_HANDLES];
-	gpu_texture_t         textures[GFX_SDL_GPU_MAX_HANDLES];
-	gpu_buffer_t          buffers[GFX_SDL_GPU_MAX_HANDLES];
-	gpu_shader_t          shaders[GFX_SDL_GPU_MAX_HANDLES];
-	gpu_pipeline_t        pipelines[GFX_SDL_GPU_MAX_HANDLES];
+	gpu_window_t          windows[GFX_BACKEND_SDLGPU_MAX_HANDLES];
+	gpu_texture_t         textures[GFX_BACKEND_SDLGPU_MAX_HANDLES];
+	gpu_buffer_t          buffers[GFX_BACKEND_SDLGPU_MAX_HANDLES];
+	gpu_shader_t          shaders[GFX_BACKEND_SDLGPU_MAX_HANDLES];
+	gpu_pipeline_t        pipelines[GFX_BACKEND_SDLGPU_MAX_HANDLES];
 	SDL_GPUCommandBuffer *command;
 	SDL_GPURenderPass    *pass;
 	SDL_GPUCommandBuffer *upload_command;
 	SDL_GPUCopyPass      *copy_pass;
-	bool                  uploaded_buffers[GFX_SDL_GPU_MAX_HANDLES];
+	bool                  uploaded_buffers[GFX_BACKEND_SDLGPU_MAX_HANDLES];
 	gfx_handle_t          frame_window;
 	gfx_handle_t          bound_pipeline;
 	gfx_handle_t          bound_buffer;
@@ -70,7 +70,7 @@ typedef struct {
 
 static bool valid_handle(gfx_handle_t id)
 {
-	return id != GFX_NULL_HANDLE && id < GFX_SDL_GPU_MAX_HANDLES;
+	return id != GFX_NULL_HANDLE && id < GFX_BACKEND_SDLGPU_MAX_HANDLES;
 }
 
 static gpu_window_t *find_window(sdl_backend_t *ctx, gfx_handle_t id)
@@ -593,7 +593,7 @@ static void destroy(gfx_backend_t *backend)
 	sdl_backend_t *ctx = (sdl_backend_t *)backend;
 	if (!SDL_WaitForGPUIdle(ctx->device))
 		SDL_LogError(SDL_LOG_CATEGORY_GPU, "GPU wait failed: %s", SDL_GetError());
-	for (uint32_t i = 1; i < GFX_SDL_GPU_MAX_HANDLES; i++) {
+	for (uint32_t i = 1; i < GFX_BACKEND_SDLGPU_MAX_HANDLES; i++) {
 		if (ctx->pipelines[i].pipeline)
 			release_pipeline(ctx, &ctx->pipelines[i]);
 		if (ctx->shaders[i].shader)
@@ -603,14 +603,14 @@ static void destroy(gfx_backend_t *backend)
 		if (ctx->textures[i].texture)
 			SDL_ReleaseGPUTexture(ctx->device, ctx->textures[i].texture);
 	}
-	for (uint32_t i = 1; i < GFX_SDL_GPU_MAX_HANDLES; i++)
+	for (uint32_t i = 1; i < GFX_BACKEND_SDLGPU_MAX_HANDLES; i++)
 		if (ctx->windows[i].window)
 			release_window(ctx, &ctx->windows[i]);
 	SDL_DestroyGPUDevice(ctx->device);
 	SDL_free(ctx);
 }
 
-gfx_backend_t *gfx_sdl_gpu_create(const char **error)
+gfx_backend_t *gfx_backend_sdlgpu_create(const char **error)
 {
 	static const gfx_backend_ops_t ops = {.supports = supports, .execute = execute, .destroy = destroy, .end_stream = end_stream};
 	sdl_backend_t                 *ctx = SDL_calloc(1, sizeof(*ctx));

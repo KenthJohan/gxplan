@@ -81,7 +81,7 @@ static bool test_submit(SDL_GPUCommandBuffer *command)
 #define SDL_BeginGPUCopyPass                  test_begin_copy
 #define SDL_BeginGPURenderPass                test_begin_pass
 #define SDL_SubmitGPUCommandBuffer            test_submit
-#include "../../src/gfx_sdl_gpu.c"
+#include "../../src/backends/gfx_backend_sdlgpu.c"
 #undef SDL_WaitAndAcquireGPUSwapchainTexture
 #undef SDL_CreateGPUBuffer
 #undef SDL_MapGPUTransferBuffer
@@ -95,7 +95,7 @@ static bool test_submit(SDL_GPUCommandBuffer *command)
 static gfx_backend_t *make_backend(void)
 {
 	const char    *error   = NULL;
-	gfx_backend_t *backend = gfx_sdl_gpu_create(&error);
+	gfx_backend_t *backend = gfx_backend_sdlgpu_create(&error);
 	if (!backend)
 		fprintf(stderr, "GPU creation: %s\n", error);
 	assert(backend);
@@ -475,7 +475,7 @@ static void test_separate_handle_namespaces(void)
 
 static void test_handle_boundaries(void)
 {
-	const gfx_handle_t invalid[] = {0, GFX_SDL_GPU_MAX_HANDLES, UINT32_MAX};
+	const gfx_handle_t invalid[] = {0, GFX_BACKEND_SDLGPU_MAX_HANDLES, UINT32_MAX};
 	uint8_t            bytes[256];
 	for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
 		gfx_backend_t *backend = make_backend();
@@ -494,8 +494,8 @@ static void test_handle_boundaries(void)
 	}
 	gfx_backend_t       *backend        = make_backend();
 	gfx_stream_t         stream         = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	cmd_buffer_create_t  buffer         = {.buffer_id = GFX_SDL_GPU_MAX_HANDLES - 1, .size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX};
-	cmd_buffer_destroy_t destroy_buffer = {.buffer_id = GFX_SDL_GPU_MAX_HANDLES - 1};
+	cmd_buffer_create_t  buffer         = {.buffer_id = GFX_BACKEND_SDLGPU_MAX_HANDLES - 1, .size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX};
+	cmd_buffer_destroy_t destroy_buffer = {.buffer_id = GFX_BACKEND_SDLGPU_MAX_HANDLES - 1};
 	assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) == GFX_OK);
 	assert(PUSH(&stream, GFX_OP_LL_BUFFER_DESTROY, destroy_buffer, NULL, 0) == GFX_OK);
 	assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) == GFX_OK);

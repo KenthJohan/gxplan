@@ -1,4 +1,4 @@
-#include "gfx_sdl_gpu.h"
+#include "backends/gfx_backend_sdlgpu.h"
 #include "gfx_stream.h"
 #include "gfx_triangle_shaders.h"
 
@@ -116,7 +116,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	const char    *error   = NULL;
-	gfx_backend_t *backend = gfx_sdl_gpu_create(&error);
+	gfx_backend_t *backend = gfx_backend_sdlgpu_create(&error);
 	if (!backend) {
 		fprintf(stderr, "GPU creation: %s\n", error);
 		SDL_Quit();
