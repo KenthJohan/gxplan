@@ -22,9 +22,7 @@ typedef struct {
 	/* Must not change backend state. */
 	int (*supports)(gfx_backend_t *backend, uint16_t opcode);
 	/* record may be unaligned and is valid only for the duration of this call. */
-	gfx_result_t (*execute)(gfx_backend_t *backend, uint16_t opcode,
-	const void *record, uint32_t record_size, uint32_t *skipped_frames,
-	const char **message);
+	gfx_result_t (*execute)(gfx_backend_t *backend, uint16_t opcode, const void *record, uint32_t record_size, uint32_t *skipped_frames, const char **message);
 	void (*destroy)(gfx_backend_t *backend);
 	/* Optional flush after all records succeed, including for an empty stream.
 	 * On failure, the hook must clean up its own pending work. */
@@ -43,9 +41,9 @@ struct gfx_backend {
  * A failure in end_stream reports offset=size and opcode=UINT16_MAX. A
  * backend must clean up or flush pending work on an execute failure.
  */
-gfx_execution_result_t gfx_execute_stream(gfx_backend_t *backend,
-const void *stream, uint32_t size);
-void                   gfx_backend_destroy(gfx_backend_t *backend);
+gfx_execution_result_t gfx_execute_stream(gfx_backend_t *backend, const void *stream, uint32_t size);
+
+void gfx_backend_destroy(gfx_backend_t *backend);
 
 #ifdef __cplusplus
 }

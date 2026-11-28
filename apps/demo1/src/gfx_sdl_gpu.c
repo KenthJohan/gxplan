@@ -169,12 +169,9 @@ static int supports(gfx_backend_t *backend, uint16_t op)
 
 static gfx_result_t create_window(sdl_backend_t *ctx, const cmd_window_create_t *c, const uint8_t *payload)
 {
-	if (!valid_handle(c->window_id) || !valid_handle(c->swapchain_tex_id) ||
-	    find_window(ctx, c->window_id) || find_texture(ctx, c->swapchain_tex_id))
+	if (!valid_handle(c->window_id) || !valid_handle(c->swapchain_tex_id) || find_window(ctx, c->window_id) || find_texture(ctx, c->swapchain_tex_id))
 		return fail(ctx, GFX_ERROR_INVALID_HANDLE, "invalid or occupied window or texture handle");
-	if (!c->width || !c->height || c->present_mode != GFX_PRESENT_VSYNC ||
-	    (c->window_flags & ~(GFX_WINDOW_RESIZABLE | GFX_WINDOW_HIGH_DPI)) ||
-	    memchr(payload, 0, c->title_len))
+	if (!c->width || !c->height || c->present_mode != GFX_PRESENT_VSYNC || (c->window_flags & ~(GFX_WINDOW_RESIZABLE | GFX_WINDOW_HIGH_DPI)) || memchr(payload, 0, c->title_len))
 		return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "unsupported window parameters");
 	char *title = SDL_malloc((size_t)c->title_len + 1);
 	if (!title)
@@ -196,9 +193,7 @@ static gfx_result_t create_window(sdl_backend_t *ctx, const cmd_window_create_t 
 		return result;
 	}
 	ctx->windows[c->window_id]         = (gpu_window_t){.window = window, .swapchain_id = c->swapchain_tex_id};
-	ctx->textures[c->swapchain_tex_id] = (gpu_texture_t){
-	.owner_window = c->window_id,
-	.color_format = SDL_GetGPUSwapchainTextureFormat(ctx->device, window)};
+	ctx->textures[c->swapchain_tex_id] = (gpu_texture_t){.owner_window = c->window_id, .color_format = SDL_GetGPUSwapchainTextureFormat(ctx->device, window)};
 	return GFX_OK;
 }
 
@@ -207,8 +202,7 @@ static gfx_result_t upload_buffer(sdl_backend_t *ctx, const cmd_buffer_upload_t 
 	gpu_buffer_t *r = find_buffer(ctx, c->buffer_id);
 	if (!r)
 		return fail(ctx, GFX_ERROR_INVALID_HANDLE, "unknown buffer");
-	if (!c->data_size || ((c->dst_offset | c->data_size) & 3u) ||
-	    c->dst_offset > r->size || c->data_size > r->size - c->dst_offset)
+	if (!c->data_size || ((c->dst_offset | c->data_size) & 3u) || c->dst_offset > r->size || c->data_size > r->size - c->dst_offset)
 		return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "invalid buffer upload range");
 	if (ctx->uploaded_buffers[c->buffer_id]) {
 		gfx_result_t result = flush_uploads(ctx);
@@ -257,10 +251,7 @@ static gfx_result_t create_shader(sdl_backend_t *ctx, const cmd_shader_create_t 
 {
 	if (!valid_handle(c->shader_id) || find_shader(ctx, c->shader_id))
 		return fail(ctx, GFX_ERROR_INVALID_HANDLE, "invalid or occupied shader handle");
-	if (c->format != GFX_SHADER_SPIRV || c->code_size < 20 || (c->code_size & 3u) ||
-	    !c->entrypoint_len || memchr(payload + c->code_size, 0, c->entrypoint_len) ||
-	    (c->stage != GFX_STAGE_VERTEX && c->stage != GFX_STAGE_FRAGMENT) ||
-	    c->sampler_count || c->storage_texture_count || c->storage_buffer_count || c->uniform_buffer_count)
+	if (c->format != GFX_SHADER_SPIRV || c->code_size < 20 || (c->code_size & 3u) || !c->entrypoint_len || memchr(payload + c->code_size, 0, c->entrypoint_len) || (c->stage != GFX_STAGE_VERTEX && c->stage != GFX_STAGE_FRAGMENT) || c->sampler_count || c->storage_texture_count || c->storage_buffer_count || c->uniform_buffer_count)
 		return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "unsupported shader parameters");
 	uint32_t magic;
 	memcpy(&magic, payload, sizeof(magic));
@@ -275,16 +266,14 @@ static gfx_result_t create_shader(sdl_backend_t *ctx, const cmd_shader_create_t 
 	}
 	memcpy(code, payload, c->code_size);
 	memcpy(entry, payload + c->code_size, c->entrypoint_len);
-	entry[c->entrypoint_len]     = 0;
-	SDL_GPUShaderCreateInfo info = {
-	.code = code, .code_size = c->code_size, .entrypoint = entry, .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = c->stage == GFX_STAGE_VERTEX ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT, .num_samplers = c->sampler_count, .num_uniform_buffers = c->uniform_buffer_count, .num_storage_textures = c->storage_texture_count, .num_storage_buffers = c->storage_buffer_count};
-	SDL_GPUShader *shader = SDL_CreateGPUShader(ctx->device, &info);
+	entry[c->entrypoint_len]       = 0;
+	SDL_GPUShaderCreateInfo info   = {.code = code, .code_size = c->code_size, .entrypoint = entry, .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = c->stage == GFX_STAGE_VERTEX ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT, .num_samplers = c->sampler_count, .num_uniform_buffers = c->uniform_buffer_count, .num_storage_textures = c->storage_texture_count, .num_storage_buffers = c->storage_buffer_count};
+	SDL_GPUShader          *shader = SDL_CreateGPUShader(ctx->device, &info);
 	SDL_free(code);
 	SDL_free(entry);
 	if (!shader)
 		return sdl_error(ctx);
-	ctx->shaders[c->shader_id] = (gpu_shader_t){
-	.shader = shader, .format = info.format, .stage = c->stage, .sampler_count = c->sampler_count, .uniform_buffer_count = c->uniform_buffer_count, .storage_texture_count = c->storage_texture_count, .storage_buffer_count = c->storage_buffer_count};
+	ctx->shaders[c->shader_id] = (gpu_shader_t){.shader = shader, .format = info.format, .stage = c->stage, .sampler_count = c->sampler_count, .uniform_buffer_count = c->uniform_buffer_count, .storage_texture_count = c->storage_texture_count, .storage_buffer_count = c->storage_buffer_count};
 	return GFX_OK;
 }
 
@@ -297,9 +286,7 @@ static gfx_result_t create_pipeline(sdl_backend_t *ctx, const cmd_pipeline_creat
 	gpu_window_t *window = find_window(ctx, c->target_window_id);
 	if (!vs || !fs || !window || vs->stage != GFX_STAGE_VERTEX || fs->stage != GFX_STAGE_FRAGMENT)
 		return fail(ctx, GFX_ERROR_INVALID_HANDLE, "invalid pipeline shader or window");
-	if (!c->attr_count || c->attr_count > 16 || !c->vertex_stride || (c->vertex_stride & 3u) ||
-	    c->topology != GFX_TOPOLOGY_TRIANGLES || c->cull_mode != GFX_CULL_NONE ||
-	    c->depth_test != GFX_DEPTH_OFF || c->blend_mode != GFX_BLEND_OPAQUE)
+	if (!c->attr_count || c->attr_count > 16 || !c->vertex_stride || (c->vertex_stride & 3u) || c->topology != GFX_TOPOLOGY_TRIANGLES || c->cull_mode != GFX_CULL_NONE || c->depth_test != GFX_DEPTH_OFF || c->blend_mode != GFX_BLEND_OPAQUE)
 		return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "unsupported pipeline state");
 	SDL_GPUVertexAttribute attrs[16];
 	for (uint32_t i = 0; i < c->attr_count; i++) {
@@ -327,8 +314,7 @@ static gfx_result_t create_pipeline(sdl_backend_t *ctx, const cmd_pipeline_creat
 		default:
 			return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "unsupported vertex format");
 		}
-		if (attr.location >= 16 || (attr.offset & 3u) || attr.offset > c->vertex_stride ||
-		    size > (uint32_t)c->vertex_stride - attr.offset)
+		if (attr.location >= 16 || (attr.offset & 3u) || attr.offset > c->vertex_stride || size > (uint32_t)c->vertex_stride - attr.offset)
 			return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "attribute exceeds vertex stride");
 		for (uint32_t j = 0; j < i; j++)
 			if (attrs[j].location == attr.location)
@@ -338,13 +324,11 @@ static gfx_result_t create_pipeline(sdl_backend_t *ctx, const cmd_pipeline_creat
 	SDL_GPUVertexBufferDescription vertex            = {.slot = 0, .pitch = c->vertex_stride, .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX};
 	SDL_GPUColorTargetDescription  target            = {.format = SDL_GetGPUSwapchainTextureFormat(ctx->device, window->window)};
 	ctx->textures[window->swapchain_id].color_format = target.format;
-	SDL_GPUGraphicsPipelineCreateInfo info           = {
-	          .vertex_shader = vs->shader, .fragment_shader = fs->shader, .vertex_input_state = {.vertex_buffer_descriptions = &vertex, .num_vertex_buffers = 1, .vertex_attributes = attrs, .num_vertex_attributes = c->attr_count}, .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, .rasterizer_state = {.fill_mode = SDL_GPU_FILLMODE_FILL, .cull_mode = SDL_GPU_CULLMODE_NONE, .front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE, .enable_depth_clip = true}, .multisample_state = {.sample_count = SDL_GPU_SAMPLECOUNT_1}, .target_info = {.color_target_descriptions = &target, .num_color_targets = 1}};
-	SDL_GPUGraphicsPipeline *pipeline = SDL_CreateGPUGraphicsPipeline(ctx->device, &info);
+	SDL_GPUGraphicsPipelineCreateInfo info           = {.vertex_shader = vs->shader, .fragment_shader = fs->shader, .vertex_input_state = {.vertex_buffer_descriptions = &vertex, .num_vertex_buffers = 1, .vertex_attributes = attrs, .num_vertex_attributes = c->attr_count}, .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, .rasterizer_state = {.fill_mode = SDL_GPU_FILLMODE_FILL, .cull_mode = SDL_GPU_CULLMODE_NONE, .front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE, .enable_depth_clip = true}, .multisample_state = {.sample_count = SDL_GPU_SAMPLECOUNT_1}, .target_info = {.color_target_descriptions = &target, .num_color_targets = 1}};
+	SDL_GPUGraphicsPipeline          *pipeline       = SDL_CreateGPUGraphicsPipeline(ctx->device, &info);
 	if (!pipeline)
 		return sdl_error(ctx);
-	ctx->pipelines[c->pipeline_id] = (gpu_pipeline_t){
-	.pipeline = pipeline, .owner_window = c->target_window_id, .stride = c->vertex_stride};
+	ctx->pipelines[c->pipeline_id] = (gpu_pipeline_t){.pipeline = pipeline, .owner_window = c->target_window_id, .stride = c->vertex_stride};
 	window->pipeline_count++;
 	return GFX_OK;
 }
@@ -355,11 +339,10 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 	memcpy(&header, record, sizeof(header));
 	if (header.flags)
 		return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "command flags are not supported");
-	if (ctx->frame_window && op >= GFX_OP_LL_WINDOW_CREATE && op <= GFX_OP_LL_PIPELINE_DESTROY &&
-	    op != GFX_OP_LL_FRAME_BEGIN && op != GFX_OP_LL_FRAME_END)
+	if (ctx->frame_window && op >= GFX_OP_LL_WINDOW_CREATE && op <= GFX_OP_LL_PIPELINE_DESTROY && op != GFX_OP_LL_FRAME_BEGIN && op != GFX_OP_LL_FRAME_END)
 		return fail(ctx, GFX_ERROR_INVALID_ORDER, "resource operations are not supported inside frames");
-#define READ(type) \
-	type c;        \
+#define READ(type)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    \
+	type c;                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           \
 	memcpy(&c, record, sizeof(c))
 	switch (op) {
 	case GFX_OP_LL_NOP:
@@ -451,8 +434,7 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 		ctx->command      = SDL_AcquireGPUCommandBuffer(ctx->device);
 		if (!ctx->command)
 			return sdl_error(ctx);
-		if (!SDL_WaitAndAcquireGPUSwapchainTexture(ctx->command, w->window,
-		    &w->acquired_swapchain, &w->width, &w->height))
+		if (!SDL_WaitAndAcquireGPUSwapchainTexture(ctx->command, w->window, &w->acquired_swapchain, &w->width, &w->height))
 			return sdl_error(ctx);
 		gpu_texture_t *texture = &ctx->textures[w->swapchain_id];
 		texture->width         = w->width;
@@ -480,18 +462,13 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 		gpu_texture_t *s = find_texture(ctx, c.color_tex_id);
 		if (!s || s->owner_window != ctx->frame_window)
 			return fail(ctx, GFX_ERROR_INVALID_HANDLE, "pass target is not the frame swapchain");
-		if (c.depth_tex_id || c.clear_flags != GFX_CLEAR_COLOR ||
-		    !isfinite(c.clear_rgba[0]) || !isfinite(c.clear_rgba[1]) ||
-		    !isfinite(c.clear_rgba[2]) || !isfinite(c.clear_rgba[3]))
+		if (c.depth_tex_id || c.clear_flags != GFX_CLEAR_COLOR || !isfinite(c.clear_rgba[0]) || !isfinite(c.clear_rgba[1]) || !isfinite(c.clear_rgba[2]) || !isfinite(c.clear_rgba[3]))
 			return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "only color-cleared swapchain passes are supported");
 		ctx->bound_pipeline = 0;
 		ctx->bound_buffer   = 0;
 		if (ctx->skipped)
 			return GFX_OK;
-		SDL_GPUColorTargetInfo target = {.texture = ctx->windows[ctx->frame_window].acquired_swapchain,
-		.clear_color                              = {c.clear_rgba[0], c.clear_rgba[1], c.clear_rgba[2], c.clear_rgba[3]},
-		.load_op                                  = SDL_GPU_LOADOP_CLEAR,
-		.store_op                                 = SDL_GPU_STOREOP_STORE};
+		SDL_GPUColorTargetInfo target = {.texture = ctx->windows[ctx->frame_window].acquired_swapchain, .clear_color = {c.clear_rgba[0], c.clear_rgba[1], c.clear_rgba[2], c.clear_rgba[3]}, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE};
 		ctx->pass                     = SDL_BeginGPURenderPass(ctx->command, &target, 1, NULL);
 		if (!ctx->pass)
 			return sdl_error(ctx);
@@ -505,9 +482,7 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 		return GFX_OK;
 	case GFX_OP_LL_SET_VIEWPORT: {
 		READ(cmd_set_viewport_t);
-		if (!isfinite(c.x) || !isfinite(c.y) || !isfinite(c.width) || !isfinite(c.height) ||
-		    !isfinite(c.min_depth) || !isfinite(c.max_depth) || c.width <= 0 || c.height <= 0 ||
-		    c.min_depth < 0 || c.max_depth > 1 || c.min_depth > c.max_depth)
+		if (!isfinite(c.x) || !isfinite(c.y) || !isfinite(c.width) || !isfinite(c.height) || !isfinite(c.min_depth) || !isfinite(c.max_depth) || c.width <= 0 || c.height <= 0 || c.min_depth < 0 || c.max_depth > 1 || c.min_depth > c.max_depth)
 			return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "invalid viewport");
 		if (!ctx->skipped) {
 			SDL_GPUViewport v = {c.x, c.y, c.width, c.height, c.min_depth, c.max_depth};
@@ -558,8 +533,7 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 #undef READ
 }
 
-static gfx_result_t execute(gfx_backend_t *backend, uint16_t op, const void *record,
-uint32_t size, uint32_t *skipped_frames, const char **message)
+static gfx_result_t execute(gfx_backend_t *backend, uint16_t op, const void *record, uint32_t size, uint32_t *skipped_frames, const char **message)
 {
 	sdl_backend_t *ctx = (sdl_backend_t *)backend;
 	(void)size;

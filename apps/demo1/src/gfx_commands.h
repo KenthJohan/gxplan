@@ -31,7 +31,7 @@ typedef struct {
 	gfx_cmd_header_t header;
 	gfx_handle_t     window_id;
 	gfx_handle_t     swapchain_tex_id;
-	uint16_t         width;  /* Logical window coordinates. */
+	uint16_t         width; /* Logical window coordinates. */
 	uint16_t         height;
 	uint8_t          present_mode;
 	uint8_t          window_flags;

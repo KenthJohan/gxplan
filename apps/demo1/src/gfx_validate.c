@@ -2,15 +2,13 @@
 
 #include <string.h>
 
-static gfx_validation_result_t validation_result(
-gfx_result_t code, uint32_t offset, uint16_t opcode)
+static gfx_validation_result_t validation_result(gfx_result_t code, uint32_t offset, uint16_t opcode)
 {
 	gfx_validation_result_t result = {code, offset, opcode};
 	return result;
 }
 
-gfx_result_t gfx_command_layout(uint16_t opcode, const void *cmd,
-uint32_t available, uint32_t *fixed_size_out, uint64_t *payload_size_out)
+gfx_result_t gfx_command_layout(uint16_t opcode, const void *cmd, uint32_t available, uint32_t *fixed_size_out, uint64_t *payload_size_out)
 {
 	uint32_t fixed_size   = 0;
 	uint64_t payload_size = 0;
@@ -151,8 +149,7 @@ uint32_t available, uint32_t *fixed_size_out, uint64_t *payload_size_out)
 	return GFX_OK;
 }
 
-gfx_result_t gfx_command_transition(uint16_t opcode, const void *cmd,
-gfx_stream_state_t *state, gfx_handle_t *frame_window)
+gfx_result_t gfx_command_transition(uint16_t opcode, const void *cmd, gfx_stream_state_t *state, gfx_handle_t *frame_window)
 {
 	switch (opcode) {
 	case GFX_OP_LL_NOP:
@@ -241,8 +238,7 @@ gfx_validation_result_t gfx_validate_stream(const void *cmd_stream, uint32_t str
 		if (header.byte_size > remaining) {
 			return validation_result(GFX_ERROR_TRUNCATED_RECORD, offset, header.opcode);
 		}
-		code = gfx_command_layout(header.opcode, bytes + offset, header.byte_size,
-		&fixed_size, &payload_size);
+		code = gfx_command_layout(header.opcode, bytes + offset, header.byte_size, &fixed_size, &payload_size);
 		if (code != GFX_OK) {
 			return validation_result(code, offset, header.opcode);
 		}

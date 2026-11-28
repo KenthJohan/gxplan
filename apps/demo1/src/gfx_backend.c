@@ -2,16 +2,14 @@
 
 #include <string.h>
 
-gfx_execution_result_t gfx_execute_stream(gfx_backend_t *backend,
-const void *stream, uint32_t size)
+gfx_execution_result_t gfx_execute_stream(gfx_backend_t *backend, const void *stream, uint32_t size)
 {
 	gfx_execution_result_t  result = {.code = GFX_OK, .opcode = UINT16_MAX};
 	gfx_validation_result_t validation;
 	const uint8_t          *bytes = stream;
 	uint32_t                offset;
 
-	if (!backend || !backend->ops || !backend->ops->supports ||
-	    !backend->ops->execute) {
+	if (!backend || !backend->ops || !backend->ops->supports || !backend->ops->execute) {
 		result.code = GFX_ERROR_INVALID_ARGUMENT;
 		return result;
 	}
@@ -36,8 +34,7 @@ const void *stream, uint32_t size)
 	for (offset = 0; offset < size;) {
 		gfx_cmd_header_t header;
 		memcpy(&header, bytes + offset, sizeof(header));
-		result.code = backend->ops->execute(backend, header.opcode,
-		bytes + offset, header.byte_size, &result.skipped_frames, &result.message);
+		result.code = backend->ops->execute(backend, header.opcode, bytes + offset, header.byte_size, &result.skipped_frames, &result.message);
 		if (result.code != GFX_OK) {
 			result.offset = offset;
 			result.opcode = header.opcode;

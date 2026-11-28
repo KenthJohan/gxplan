@@ -12,8 +12,7 @@ static unsigned submit_count;
 static unsigned map_count;
 static unsigned fail_map_at;
 
-static bool test_acquire(SDL_GPUCommandBuffer *command, SDL_Window *window,
-SDL_GPUTexture **texture, Uint32 *width, Uint32 *height)
+static bool test_acquire(SDL_GPUCommandBuffer *command, SDL_Window *window, SDL_GPUTexture **texture, Uint32 *width, Uint32 *height)
 {
 	if (acquire_mode == 1) {
 		*texture = NULL;
@@ -52,8 +51,7 @@ static SDL_GPUCopyPass *test_begin_copy(SDL_GPUCommandBuffer *command)
 	return SDL_BeginGPUCopyPass(command);
 }
 
-static SDL_GPURenderPass *test_begin_pass(SDL_GPUCommandBuffer *command,
-const SDL_GPUColorTargetInfo *targets, Uint32 count, const SDL_GPUDepthStencilTargetInfo *depth)
+static SDL_GPURenderPass *test_begin_pass(SDL_GPUCommandBuffer *command, const SDL_GPUColorTargetInfo *targets, Uint32 count, const SDL_GPUDepthStencilTargetInfo *depth)
 {
 	if (fail_render_pass) {
 		SDL_SetError("injected render pass failure");
@@ -107,8 +105,7 @@ static gfx_backend_t *make_backend(void)
 static void check(gfx_execution_result_t result)
 {
 	if (result.code != GFX_OK) {
-		fprintf(stderr, "execution failed: %d offset %u opcode %u: %s\n",
-		result.code, result.offset, result.opcode, result.message ? result.message : "no detail");
+		fprintf(stderr, "execution failed: %d offset %u opcode %u: %s\n", result.code, result.offset, result.opcode, result.message ? result.message : "no detail");
 	}
 	assert(result.code == GFX_OK);
 }
@@ -428,9 +425,7 @@ static void test_separate_handle_namespaces(void)
 	cmd_buffer_create_t     buffer   = {.buffer_id = 1, .size_bytes = sizeof(vertices), .usage_flags = GFX_BUFFER_VERTEX};
 	cmd_buffer_upload_t     upload   = {.buffer_id = 1, .data_size = sizeof(vertices)};
 	cmd_pipeline_create_t   pipeline = {.pipeline_id = 1, .vs_id = 1, .fs_id = 2, .target_window_id = 1, .vertex_stride = sizeof(vertex_t), .attr_count = 2};
-	const gfx_vertex_attr_t attrs[]  = {
-    {.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)},
-    {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
+	const gfx_vertex_attr_t attrs[]  = {{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)}, {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
 	assert(PUSH(&stream, GFX_OP_LL_WINDOW_CREATE, window, title, sizeof(title) - 1) == GFX_OK);
 	assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) == GFX_OK);
 	assert(PUSH(&stream, GFX_OP_LL_BUFFER_UPLOAD, upload, vertices, sizeof(vertices)) == GFX_OK);
@@ -499,9 +494,7 @@ static void test_handle_boundaries(void)
 	}
 	gfx_backend_t       *backend        = make_backend();
 	gfx_stream_t         stream         = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	cmd_buffer_create_t  buffer         = {.buffer_id = GFX_SDL_GPU_MAX_HANDLES - 1,
-	         .size_bytes                              = 16,
-	         .usage_flags                             = GFX_BUFFER_VERTEX};
+	cmd_buffer_create_t  buffer         = {.buffer_id = GFX_SDL_GPU_MAX_HANDLES - 1, .size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX};
 	cmd_buffer_destroy_t destroy_buffer = {.buffer_id = GFX_SDL_GPU_MAX_HANDLES - 1};
 	assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) == GFX_OK);
 	assert(PUSH(&stream, GFX_OP_LL_BUFFER_DESTROY, destroy_buffer, NULL, 0) == GFX_OK);

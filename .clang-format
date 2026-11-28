@@ -3,7 +3,7 @@ IndentWidth: 4
 TabWidth: 4
 BreakBeforeBraces: Linux
 AlignOperands: true
-ColumnLimit: 0
+ColumnLimit: 999
 SortIncludes: false
 ContinuationIndentWidth: 0
 AllowAllParametersOfDeclarationOnNextLine: false
@@ -14,3 +14,8 @@ AlignConsecutiveDeclarations: Consecutive
 InsertNewlineAtEOF: true
 KeepEmptyLinesAtEOF: false
 BreakBeforeTernaryOperators: false
+BinPackArguments: true
+BinPackParameters: true
+ExperimentalAutoDetectBinPacking: false
+AllowShortEnumsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: None

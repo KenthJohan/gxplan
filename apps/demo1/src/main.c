@@ -8,25 +8,23 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { WINDOW_ID = 1,
+enum {
+	WINDOW_ID = 1,
 	SWAPCHAIN_ID,
 	BUFFER_ID,
 	VS_ID,
 	FS_ID,
-	PIPELINE_ID };
+	PIPELINE_ID
+};
 
 typedef struct {
 	float position[2];
 	float color[3];
 } vertex_t;
 
-static const vertex_t vertices[] = {
-{{0.0f, -0.75f}, {1.0f, 0.0f, 0.0f}},
-{{0.75f, 0.75f}, {0.0f, 1.0f, 0.0f}},
-{{-0.75f, 0.75f}, {0.0f, 0.0f, 1.0f}}};
+static const vertex_t vertices[] = {{{0.0f, -0.75f}, {1.0f, 0.0f, 0.0f}}, {{0.75f, 0.75f}, {0.0f, 1.0f, 0.0f}}, {{-0.75f, 0.75f}, {0.0f, 0.0f, 1.0f}}};
 
-static gfx_result_t shader(gfx_stream_t *stream, gfx_handle_t id, uint8_t stage,
-const unsigned char *code, uint32_t size)
+static gfx_result_t shader(gfx_stream_t *stream, gfx_handle_t id, uint8_t stage, const unsigned char *code, uint32_t size)
 {
 	const char entry[] = "main";
 	uint8_t   *payload = SDL_malloc((size_t)size + sizeof(entry) - 1);
@@ -35,14 +33,12 @@ const unsigned char *code, uint32_t size)
 	memcpy(payload, code, size);
 	memcpy(payload + size, entry, sizeof(entry) - 1);
 	cmd_shader_create_t cmd    = {.shader_id = id, .stage = stage, .format = GFX_SHADER_SPIRV, .entrypoint_len = sizeof(entry) - 1, .code_size = size};
-	gfx_result_t        result = gfx_stream_push(stream, GFX_OP_LL_SHADER_CREATE, 0,
-	       &cmd, sizeof(cmd), payload, size + sizeof(entry) - 1);
+	gfx_result_t        result = gfx_stream_push(stream, GFX_OP_LL_SHADER_CREATE, 0, &cmd, sizeof(cmd), payload, size + sizeof(entry) - 1);
 	SDL_free(payload);
 	return result;
 }
 
-#define PUSH(stream, opcode, cmd, payload, length) \
-	gfx_stream_push((stream), (opcode), 0, &(cmd), sizeof(cmd), (payload), (length))
+#define PUSH(stream, opcode, cmd, payload, length) gfx_stream_push((stream), (opcode), 0, &(cmd), sizeof(cmd), (payload), (length))
 
 static gfx_result_t record_setup(gfx_stream_t *stream)
 {
@@ -51,12 +47,8 @@ static gfx_result_t record_setup(gfx_stream_t *stream)
 	cmd_buffer_create_t     buffer   = {.buffer_id = BUFFER_ID, .size_bytes = sizeof(vertices), .usage_flags = GFX_BUFFER_VERTEX};
 	cmd_buffer_upload_t     upload   = {.buffer_id = BUFFER_ID, .data_size = sizeof(vertices)};
 	cmd_pipeline_create_t   pipeline = {.pipeline_id = PIPELINE_ID, .vs_id = VS_ID, .fs_id = FS_ID, .target_window_id = WINDOW_ID, .vertex_stride = sizeof(vertex_t), .attr_count = 2, .topology = GFX_TOPOLOGY_TRIANGLES, .cull_mode = GFX_CULL_NONE, .depth_test = GFX_DEPTH_OFF, .blend_mode = GFX_BLEND_OPAQUE};
-	const gfx_vertex_attr_t attrs[]  = {
-    {.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)},
-    {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
-	if (PUSH(stream, GFX_OP_LL_WINDOW_CREATE, window, title, sizeof(title) - 1) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_BUFFER_UPLOAD, upload, vertices, sizeof(vertices)) != GFX_OK)
+	const gfx_vertex_attr_t attrs[]  = {{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)}, {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
+	if (PUSH(stream, GFX_OP_LL_WINDOW_CREATE, window, title, sizeof(title) - 1) != GFX_OK || PUSH(stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_BUFFER_UPLOAD, upload, vertices, sizeof(vertices)) != GFX_OK)
 		return stream->error;
 	gfx_result_t result = shader(stream, VS_ID, GFX_STAGE_VERTEX, triangle_vertex_spv, triangle_vertex_spv_len);
 	if (result != GFX_OK)
@@ -75,13 +67,7 @@ static gfx_result_t record_frame(gfx_stream_t *stream)
 	cmd_bind_vbuffer_t  buffer   = {.buffer_id = BUFFER_ID};
 	cmd_draw_t          draw     = {.vertex_count = 3};
 	gfx_cmd_header_t    end      = {0};
-	if (PUSH(stream, GFX_OP_LL_FRAME_BEGIN, frame, NULL, 0) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_PASS_BEGIN, pass, NULL, 0) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_BIND_PIPELINE, pipeline, NULL, 0) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_BIND_VBUFFER, buffer, NULL, 0) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_DRAW, draw, NULL, 0) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_PASS_END, end, NULL, 0) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_FRAME_END, frame, NULL, 0) != GFX_OK)
+	if (PUSH(stream, GFX_OP_LL_FRAME_BEGIN, frame, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_PASS_BEGIN, pass, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_BIND_PIPELINE, pipeline, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_BIND_VBUFFER, buffer, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_DRAW, draw, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_PASS_END, end, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_FRAME_END, frame, NULL, 0) != GFX_OK)
 		return stream->error;
 	return GFX_OK;
 }
@@ -92,11 +78,7 @@ static gfx_result_t record_teardown(gfx_stream_t *stream)
 	cmd_shader_destroy_t   vs = {.shader_id = VS_ID}, fs = {.shader_id = FS_ID};
 	cmd_buffer_destroy_t   buffer = {.buffer_id = BUFFER_ID};
 	cmd_window_destroy_t   window = {.window_id = WINDOW_ID};
-	if (PUSH(stream, GFX_OP_LL_PIPELINE_DESTROY, pipeline, NULL, 0) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_SHADER_DESTROY, vs, NULL, 0) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_SHADER_DESTROY, fs, NULL, 0) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_BUFFER_DESTROY, buffer, NULL, 0) != GFX_OK ||
-	    PUSH(stream, GFX_OP_LL_WINDOW_DESTROY, window, NULL, 0) != GFX_OK)
+	if (PUSH(stream, GFX_OP_LL_PIPELINE_DESTROY, pipeline, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_SHADER_DESTROY, vs, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_SHADER_DESTROY, fs, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_BUFFER_DESTROY, buffer, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_WINDOW_DESTROY, window, NULL, 0) != GFX_OK)
 		return stream->error;
 	return GFX_OK;
 }
@@ -109,8 +91,7 @@ static bool run_stream(gfx_backend_t *backend, gfx_stream_t *stream, gfx_result_
 	}
 	gfx_execution_result_t result = gfx_execute_stream(backend, stream->bytes.buf, stream->bytes.offset);
 	if (result.code != GFX_OK) {
-		fprintf(stderr, "execution failed: code=%d offset=%u opcode=%u: %s\n",
-		result.code, result.offset, result.opcode, result.message ? result.message : "stream validation failed");
+		fprintf(stderr, "execution failed: code=%d offset=%u opcode=%u: %s\n", result.code, result.offset, result.opcode, result.message ? result.message : "stream validation failed");
 		return false;
 	}
 	return true;

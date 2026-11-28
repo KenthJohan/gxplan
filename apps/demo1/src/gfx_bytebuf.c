@@ -35,8 +35,7 @@ gfx_result_t gfx_bytebuf_appendv(gfx_bytebuf_t *buffer, const gfx_bytebuf_span_t
 	return GFX_OK;
 }
 
-gfx_result_t gfx_bytebuf_append(gfx_bytebuf_t *buffer,
-const void *data, uint32_t size)
+gfx_result_t gfx_bytebuf_append(gfx_bytebuf_t *buffer, const void *data, uint32_t size)
 {
 	gfx_bytebuf_span_t span = {data, size};
 	return gfx_bytebuf_appendv(buffer, &span, 1);
