@@ -1,9 +1,52 @@
 # Graphics command demo
 
+## Current implementation
+
 The demo records in-process commands and executes them through a backend-neutral
 dispatcher. The first implementation uses SDL3 GPU with Vulkan and SPIR-V.
 It creates a resizable window and draws a colored triangle until the window
 is closed.
+
+This is currently a Tier 2 prototype: there is no high-level packet compiler
+and no SDL + OpenGL backend. Stream records are 4-byte padded, may be unaligned,
+and are read with `memcpy`; payloads are stored inline. The backend targets
+window swapchains only; offscreen render targets are not implemented. These are
+the current implementation details, not the target described below.
+
+## Project goal (target architecture)
+
+The target is a minimal, backend-neutral rendering and windowing command system
+in C99/C11 with two separated tiers:
+
+- **High-level commands:** Declarative draw/pass packets, using opcodes in
+  `0x80–0xFF`, compiled into low-level commands. Packets are sorted by
+  `(pass_order, sort_layer, pipeline_id, tex_id)`.
+- **Low-level commands:** A flat RHI command stream, using `GFX_OP_LL_` opcodes
+  in `0x00–0x3F`, executed by thin rendering backends. The current prototype
+  implements an SDL3 GPU backend; an SDL + OpenGL backend remains part of the
+  target.
+
+The command stream is an **in-process, host-endian C ABI**, not a wire format.
+It is not designed for network transport, cross-process use, or independent
+language implementations. Command fields use fixed-width integer types (and
+`float` where needed). Command records are intended to start and end on 8-byte
+boundaries (`GFX_ALIGN8`). Resource identities use `gfx_handle_t`, with zero
+reserved for null; bulk upload and shader data may refer to caller-owned
+`const void *` spans that remain valid and unchanged until
+`gfx_execute_stream` returns. Small values such as per-draw uniforms may be
+inline. Frame compilation, validation, and execution should use caller-owned
+buffers or preallocated backend storage, without per-frame or per-draw
+allocation.
+
+The system stays geometry- and scene-agnostic: vertex and uniform data are
+opaque byte spans, and the protocol does not define meshes, cameras, materials,
+scene graphs, or input events. Flecs is an allowed dependency and its
+containers may be used for implementation storage; they do not add ECS
+concepts to the rendering protocol. Tier 1 remains a flat ordered command
+sequence, not a render graph. Frames and passes do not nest, and buffer and
+texture uploads occur outside render passes. `WINDOW_CREATE` registers a
+swapchain texture handle, and `PASS_BEGIN` targets a color texture handle
+uniformly for swapchain or offscreen targets.
 
 ## Build and run
 
@@ -32,10 +75,11 @@ produce a null SDL swapchain texture; the null-texture case is also injected.
 `gfx_backend_t` delegates command execution to backend operations. A stream is
 structurally validated and every opcode is checked for backend support before
 any record is executed. Structural or unsupported-opcode failures therefore
-have no backend effects. The producer owns the byte stream and must keep it
-unchanged until execution returns; payload data is copied into SDL resources
-or transfer buffers before the call returns. Records may be unaligned and
-must be read using `memcpy`, not casts to command-structure pointers. An
+have no backend effects. Under the current prototype, the producer owns the
+byte stream and must keep it unchanged until execution returns; inline payload
+data is copied into SDL resources or transfer buffers before the call returns.
+Current records may be unaligned and are read using `memcpy`, not casts to
+command-structure pointers; see the project goal for the intended ABI. An
 optional backend `end_stream` hook flushes deferred work after all records
 have succeeded; it is not called after preflight or command failures.
 
