@@ -9,30 +9,35 @@ corresponding opcodes, compiler, or optimizations exist today.
 
 ## Two opcode layers
 
-The design may use two opcode ranges:
+The design uses two opcode ranges:
 
 - **High-level opcodes (`0x80–0xFF`)** describe declarative rendering intent,
   such as draws and passes.
 - **Low-level opcodes (`0x00–0x3F`, named with the `GFX_OP_LL_` prefix)**
   describe explicit RHI operations for a backend to execute.
 
-Commands from both ranges should be mixable in one ordered command stream.
-Mixing would let callers use high-level operations where useful and low-level
-operations where they need explicit control. The ordering and effects of
-interleaved commands must remain well-defined; the stream must not silently
-reorder explicit low-level operations across high-level work.
+Commands from both ranges may be mixed in one ordered **Tier 1 input** stream.
+The compiler, not a Tier 2 backend, consumes that mixed input. A Tier 2-only
+backend must reject high-level commands during preflight, before executing any
+record, and report the unsupported opcode and its input offset.
 
-The high-level compiler is expected to lower high-level commands either into
-low-level opcodes or, where a backend can do so more directly, into backend
-calls. This is a future design possibility, not a requirement that every
-backend expose a second execution interface.
+Compilation should happen in an explicit frontend pass, tentatively
+`gfx_compile_highlevel(in_stream, out_stream)`, never inside
+`gfx_execute_stream`. The normal compiler output is a pure Tier 2 stream.
+Tier 2 resource and window commands are preserved in order. Raw Tier 2
+draw/pass blocks are optimization barriers: flush compiler state before them
+and do not reorder high-level work across them. Frame boundaries and other
+low-level commands also need well-defined ordering so compilation cannot move
+operations across observable effects.
 
-The low-level opcode layer is also intended to be replaceable by direct
-compilation in the future. High-level commands should not depend on the exact
-encoding or persistence of low-level records; a compiler could target a
-backend-specific command path without changing the high-level API. The current
-prototype has no high-level compiler and executes its low-level command records
-through a backend dispatcher.
+The low-level opcode layer should be replaceable by direct compilation in the
+future. High-level commands should not depend on the exact encoding or
+persistence of low-level records. A backend may eventually receive direct
+draw-phase calls instead of a serialized Tier 2 stream, while preserving the
+same ordering and error semantics. This requires a compiled representation or
+execution interface that can express both output paths; the tentative
+`gfx_compile_highlevel(in_stream, out_stream)` signature alone only describes
+stream output.
 
 ## Compiler optimization opportunities
 
@@ -44,34 +49,138 @@ claims.
 |---|---|---|
 | Draw ordering and state minimization | A set of declarative draws with pass, layer, pipeline, and texture keys | Order compatible draws by a documented key, then emit pipeline or texture binds only when state changes. The ordering must preserve explicit ordering requirements and blending semantics. |
 | Instancing or batching | Multiple draws with compatible pipeline, vertex data, texture state, and per-instance data | Combine draws into a batch or instanced draw, if both the data model and backend capabilities support it. Opaque per-instance bytes could be forwarded without defining transform or matrix semantics in the protocol. |
-| Unused pass elimination | Pass outputs and all later reads, presentation, or other observable uses | Omit work whose results provably cannot be observed. This requires explicit resource-use information and a defined treatment of side effects. |
-| Transient resource reuse | Creation, use, and last-use information for temporary resources | Reuse backing storage for compatible resources whose lifetimes do not overlap, if resource lifetime and compatibility rules are made explicit. |
+| Unused pass elimination | Pass outputs and all later reads, presentation, or other observable uses | **Out of scope for v1.** Consider only if explicit resource-use and side-effect rules are later adopted; never silently drop observable work such as a window clear or readback. |
+| Transient resource reuse | Creation, use, and last-use information for temporary resources | **Out of scope.** Do not add transient texture aliasing or graph-like lifetime analysis. |
 
 These optimizations have different design costs. Sorting may fit a flat,
 sortable packet sequence. Instancing requires a way to identify compatible
-draws and carry per-instance data. Dead-pass elimination requires enough
-resource-use information to prove an output is unused. Transient aliasing
-requires lifetime analysis and allocation policy.
+draws and carry per-instance data. Dead-pass elimination would require enough
+resource-use information to prove an output is unused, and remains out of
+scope for v1. Transient aliasing is out of scope.
 
-## Open questions and constraints to revisit
+## Proposed draw ordering
 
-- What is the exact mixed-stream dispatch and validation contract? In
-  particular, how are unknown high-level opcodes handled by a Tier 2-only
-  backend, and where does compilation occur?
-- Which low-level operations may be replaced by direct backend calls, and how
-  are ordering, errors, and resource lifetime kept consistent between paths?
-- Which ordering guarantees do high-level draws provide? A sort key alone may
-  not preserve all transparency or side-effect requirements.
-- Should high-level draw data permit batching or instancing without defining
-  geometry, transforms, or other scene concepts?
-- What resource-use declarations would permit safe dead-pass elimination?
-- Is transient texture aliasing in scope? It conflicts with the earlier
-  constraint to avoid transient texture aliasers and may require graph-like
-  dependency or lifetime analysis. Keep that constraint unless it is
-  deliberately reconsidered.
-- Any new low-level opcode or field must be justified for both intended
-  backends, SDL3 GPU and SDL + OpenGL.
+A single sort key is not enough to express all draw ordering semantics. For
+`GFX_HL_DRAW_PACKET`, the proposed deterministic order is:
 
-Until these questions are decided, keep the current Tier 2 prototype behavior
-separate from these exploratory compiler ideas. Record accepted API decisions
-explicitly rather than treating an example in this note as a commitment.
+1. `pass_order`, ascending `uint16_t`, from `GFX_HL_PASS_DEFINE`.
+2. `sort_layer`, with layer-specific ordering:
+   - `GFX_LAYER_OPAQUE (0)`: ascending
+     `(pipeline_id, vbuf_id, ibuf_id, tex_id[0])`, then `submit_index`.
+   - `GFX_LAYER_TRANSPARENT (1)`: descending `depth_key` (back-to-front), then
+     `submit_index`. The depth-key convention must define which values are
+     farther from the viewer.
+   - `GFX_LAYER_OVERLAY (2)`: ascending `submit_index`, with no reordering.
+3. `submit_index`, a monotonically increasing `uint32_t` assigned as the
+   compiler reads input, provides deterministic stability for equal keys.
+
+This order is conditional on the API defining layer membership, depth-key
+meaning, and ordering barriers. The opaque key only includes `tex_id[0]`; if
+multiple texture bindings or other state affect compatibility, those must be
+included in a complete deterministic key or batching/sorting must be limited
+accordingly. Non-standard layer values also need a defined policy. Do not claim
+a fixed performance improvement from sorting.
+
+## Proposed geometry-agnostic instancing
+
+Instancing can preserve geometry and scene agnosticism: the protocol carries
+opaque per-instance bytes and does not interpret them as transforms, matrices,
+or other scene data. A possible API adds `instance_count` and
+`first_instance` to `cmd_draw_t`, `cmd_draw_indexed_t`, and
+`hl_draw_packet_t`; `gfx_vertex_attr_t` could add `step_rate` (`0` per-vertex,
+`1` per-instance).
+
+Automatic batching should be opt-in and limited to compatible consecutive
+packets with identical `(pass_id, sort_layer, pipeline_id, vbuf_id, ibuf_id,
+textures)` and no per-draw inline uniforms, unless per-instance data is already
+provided through an explicit instanced buffer. The compiler must not inspect
+or rewrite vertex or uniform bytes. Before adopting this API, define how
+multiple vertex-buffer slots identify per-vertex versus per-instance data:
+the current attribute description has no buffer-slot field, and a per-attribute
+step rate alone may not identify which bound buffer supplies each attribute.
+Define compatible ranges/counts and preserve input order where batching cannot
+be proven equivalent.
+
+## Direct backend execution consistency
+
+If direct backend calls are introduced, only draw-phase bindings and draws may
+bypass Tier 2 records: pipeline, vertex/index buffer, uniform and texture
+bindings, and draw/draw-indexed, all inside an active pass. Resource creation,
+destruction, uploads and window lifecycle remain explicit stream operations,
+ordered before use, so resource lifetimes remain deterministic.
+
+Both execution paths must use the same canonical preflight rules before
+touching GPU state. Direct execution is legal only after required resource
+operations have passed preflight and are ordered before the pass. On runtime
+failure, both paths halt at the failing operation, retain earlier effects, and
+report equivalent `gfx_execution_result_t` information, including source
+offset and opcode. Maintaining source locations for directly compiled calls
+must therefore be part of the compiled representation.
+
+## Pass culling and resource aliasing
+
+Dead-pass elimination is out of scope for v1. Without explicit resource-use
+metadata, culling can discard observable effects, including clearing a window
+with no draws or producing a texture consumed by readback. If reconsidered,
+require explicit output/lifetime declarations rather than inferring a render
+graph from incidental command order.
+
+One possible future signal is `GFX_PASS_FLAG_EXTERNAL_OUTPUT`, set
+automatically for swapchain outputs and explicitly for readback targets. An
+offscreen pass whose outputs are neither externally observable nor consumed
+by a surviving pass might then be removable, subject to declared side effects.
+The earlier proposal called for “two explicit flags” but names only this one;
+the second flag or condition is unspecified and must be resolved before this
+approach can be implemented. This note does not adopt either a flag scheme or
+pass culling.
+
+Transient texture aliasing is explicitly out of scope. It would require
+lifetime/liveness analysis plus backend-specific compatibility and
+synchronization rules, contrary to the flat-command constraint.
+
+## Cross-backend justification
+
+Every opcode and field must have coherent semantics on both SDL3 GPU and
+SDL + OpenGL before adoption. Similar-looking API calls do not by themselves
+prove that a field maps 1:1:
+
+- Instance counts and base-instance values have corresponding SDL GPU and
+  OpenGL operations, but the OpenGL baseline/version or required extension
+  must be specified. `step_rate` also needs an attribute-to-buffer-slot model
+  and matching divisor semantics.
+- Inline uniforms can be expressed with SDL GPU push-uniform calls and OpenGL
+  uniform buffers, but these have different binding/storage behavior. A
+  ring-buffered UBO is an implementation choice with allocation and lifetime
+  costs, not a 1:1 mapping. Define common size, stage, slot, alignment and
+  update semantics before considering the field justified.
+
+## Contract gaps and current implementation
+
+- The current `gfx_execute_stream` calls `gfx_validate_stream` before checking
+  `backend->ops->supports`. The validator currently returns
+  `GFX_ERROR_UNKNOWN_OPCODE` for an unrecognized high-level opcode, so the
+  proposed `GFX_ERROR_UNSUPPORTED_OPCODE` result for `opcode >= 0x80` is not
+  current behavior. Supporting that exact result requires a deliberate
+  preflight/validator contract change and tests. In all cases rejection must
+  happen before backend execution.
+- The current validator recognizes only Tier 2 opcodes, and no
+  `gfx_compile_highlevel` implementation exists.
+- There are no high-level packet definitions, instancing fields, pass output
+  flags, direct backend draw path, or SDL + OpenGL backend in the current
+  prototype.
+
+The following are therefore proposals or explicit scope constraints, not
+claims about implemented behavior:
+
+- Mixed Tier 1 input compiles explicitly to pure Tier 2 output; Tier 2-only
+  backends reject high-level opcodes during preflight.
+- Low-level draw/pass blocks form compiler barriers; resource and window
+  commands remain explicit and ordered.
+- High-level draws use the proposed deterministic layer-specific ordering,
+  subject to resolving the stated key and depth semantics.
+- Instancing and batching remain candidates pending a sufficient opaque
+  per-instance data and vertex-buffer binding model.
+- Dead-pass elimination and transient texture aliasing are out of scope for
+  v1.
+- Direct backend calls must preserve preflight, order, error and lifetime
+  behavior if introduced.

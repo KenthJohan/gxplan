@@ -19,8 +19,9 @@ The target is a minimal, backend-neutral rendering and windowing command system
 in C99/C11 with two separated tiers:
 
 - **High-level commands:** Declarative draw/pass packets, using opcodes in
-  `0x80–0xFF`, compiled into low-level commands. Packets are sorted by
-  `(pass_order, sort_layer, pipeline_id, tex_id)`.
+  `0x80–0xFF`, compiled into low-level commands. Proposed deterministic,
+  layer-specific ordering and compiler rules are documented in
+  [the opcode design note](../../docs/design/opcode-layers.md).
 - **Low-level commands:** A flat RHI command stream, using `GFX_OP_LL_` opcodes
   in `0x00–0x3F`, executed by thin rendering backends. The current prototype
   implements an SDL3 GPU backend; an SDL + OpenGL backend remains part of the
