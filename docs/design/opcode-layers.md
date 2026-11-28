@@ -190,8 +190,9 @@ prove that a field maps 1:1:
 
 - `gfx_execute_stream` calls `gfx_validate_stream` before checking
   `backend->ops->supports`.
-- The current validator recognizes Tier 2 opcodes and returns
-  `GFX_ERROR_UNKNOWN_OPCODE` for unrecognized opcodes.
+- The validator recognizes Tier 2 opcodes, reports complete records in the
+  reserved Tier 1 range as `GFX_ERROR_UNSUPPORTED_OPCODE`, and returns
+  `GFX_ERROR_UNKNOWN_OPCODE` for other unrecognized opcodes.
 - Low-level structural validation and backend support preflight happen before
   record execution. Unsupported Tier 2 opcodes are reported with their byte
   offset and opcode.
@@ -203,7 +204,7 @@ prove that a field maps 1:1:
 - Opcode range `0x80–0xFF` is reserved for Tier 1 input.
 - Tier 1 opcodes are not valid low-level records and must not reach a Tier 2
   backend's execution callback.
-- Before the first implementation of `gfx_compile_highlevel`, a Tier 2-only
+- Until an implementation of `gfx_compile_highlevel`, a Tier 2-only
   executor must reject a complete high-level record in that range with
   `GFX_ERROR_UNSUPPORTED_OPCODE`, source offset, and opcode.
 - Rejection must occur after structural preflight and before any backend effect.
@@ -212,9 +213,6 @@ prove that a field maps 1:1:
 
 ### CONTRACT GAP
 
-- The validator currently cannot distinguish reserved high-level opcodes from
-  unknown opcodes. Implementing the adopted boundary requires a validator
-  change and tests for high-level records, offsets, and no-execution behavior.
 - No `gfx_compile_highlevel` implementation exists.
 - No high-level packet definitions, instancing fields, pass output flags, or
   direct backend draw path exist.

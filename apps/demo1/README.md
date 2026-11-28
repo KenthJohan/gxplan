@@ -83,11 +83,17 @@ produce a null SDL swapchain texture; the null-texture case is also injected.
 ## Backend contract
 
 `gfx_backend_t` delegates command execution to backend operations. A stream is
-structurally validated and every opcode is checked for backend support before
-any record is executed. Structural or unsupported-opcode failures therefore
-have no backend effects. Under the current prototype, the producer owns the
-byte stream and must keep it unchanged until execution returns; inline payload
-data is copied into SDL resources or transfer buffers before the call returns.
+structurally validated before any backend operation, then every opcode is
+checked for backend support before any record is executed. Complete records
+with Tier 1 opcodes `0x80–0xFF` are rejected during structural validation with
+`GFX_ERROR_UNSUPPORTED_OPCODE`, the exact byte offset and opcode; they never
+reach the backend. Unknown opcodes outside that range return
+`GFX_ERROR_UNKNOWN_OPCODE`. Malformed record sizes and truncated headers or
+records are reported before opcode classification. Structural or
+unsupported-opcode failures therefore have no backend effects. Under the
+current prototype, the producer owns the byte stream and must keep it
+unchanged until execution returns; inline payload data is copied into SDL
+resources or transfer buffers before the call returns.
 Current records may be unaligned and are read using `memcpy`, not casts to
 command-structure pointers; see the project goal for the intended ABI. An
 optional backend `end_stream` hook flushes deferred work after all records

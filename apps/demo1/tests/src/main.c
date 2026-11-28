@@ -11,17 +11,19 @@
 
 typedef struct {
 	gfx_backend_t base;
-	unsigned executions;
-	uint16_t unsupported;
-	uint16_t fail_opcode;
-	uint16_t seen[8];
-	unsigned finishes;
-	bool fail_finish;
+	unsigned      support_checks;
+	unsigned      executions;
+	uint16_t      unsupported;
+	uint16_t      fail_opcode;
+	uint16_t      seen[8];
+	unsigned      finishes;
+	bool          fail_finish;
 } mock_backend_t;
 
 static int mock_supports(gfx_backend_t *base, uint16_t opcode)
 {
 	mock_backend_t *mock = (mock_backend_t *)base;
+	mock->support_checks++;
 	return opcode != mock->unsupported;
 }
 
@@ -114,6 +116,45 @@ uint32_t offset, uint16_t opcode)
 	}
 }
 
+static void test_tier1_preflight(void)
+{
+	static const gfx_backend_ops_t ops = {
+	.supports = mock_supports, .execute = mock_execute, .end_stream = mock_end_stream};
+	mock_backend_t   mock                                    = {.base = {&ops}, .unsupported = UINT16_MAX, .fail_opcode = UINT16_MAX};
+	uint8_t          bytes[2 * sizeof(gfx_cmd_header_t) + 1] = {0};
+	gfx_cmd_header_t nop                                     = {GFX_OP_LL_NOP, 0, sizeof(nop)};
+	gfx_cmd_header_t high                                    = {0, 0, sizeof(high)};
+
+	for (uint16_t opcode = GFX_OP_TIER1_MIN; opcode <= GFX_OP_TIER1_MAX; opcode++) {
+		for (unsigned prefix = 0; prefix <= 1; prefix++) {
+			uint8_t *stream = bytes + 1;
+			uint32_t offset = prefix * sizeof(nop);
+			high.opcode     = opcode;
+			if (prefix) {
+				memcpy(stream, &nop, sizeof(nop));
+			}
+			memcpy(stream + offset, &high, sizeof(high));
+			expect(stream, offset + sizeof(high), GFX_ERROR_UNSUPPORTED_OPCODE, offset, opcode);
+			gfx_execution_result_t result = gfx_execute_stream(&mock.base, stream, offset + sizeof(high));
+			assert(result.code == GFX_ERROR_UNSUPPORTED_OPCODE);
+			assert(result.offset == offset && result.opcode == opcode);
+			assert(mock.support_checks == 0 && mock.executions == 0 && mock.finishes == 0);
+		}
+	}
+
+	high.byte_size = 0;
+	memcpy(bytes, &high, sizeof(high));
+	expect(bytes, sizeof(high), GFX_ERROR_INVALID_RECORD_SIZE, 0, high.opcode);
+	high.byte_size = sizeof(high) + 4;
+	memcpy(bytes, &high, sizeof(high));
+	expect(bytes, sizeof(high), GFX_ERROR_TRUNCATED_RECORD, 0, high.opcode);
+
+	gfx_stream_t stream = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	assert(gfx_stream_push(&stream, GFX_OP_TIER1_MIN, 0, &high,
+	       sizeof(high), NULL, 0) == GFX_ERROR_UNSUPPORTED_OPCODE);
+	assert(stream.bytes.offset == 0);
+}
+
 static void test_boundaries(void)
 {
 	uint8_t          bytes[64] = {0};
@@ -136,6 +177,12 @@ static void test_boundaries(void)
 	header.byte_size = 8;
 	memcpy(bytes, &header, sizeof(header));
 	expect(bytes, 8, GFX_ERROR_UNKNOWN_OPCODE, 0, 0xfffe);
+	const uint16_t unknown[] = {0x3f, 0x40, 0x7f, 0x100};
+	for (size_t i = 0; i < sizeof(unknown) / sizeof(unknown[0]); i++) {
+		header.opcode = unknown[i];
+		memcpy(bytes, &header, sizeof(header));
+		expect(bytes, 8, GFX_ERROR_UNKNOWN_OPCODE, 0, unknown[i]);
+	}
 	header.opcode = GFX_OP_LL_DRAW;
 	memcpy(bytes, &header, sizeof(header));
 	expect(bytes, 8, GFX_ERROR_INVALID_RECORD_SIZE, 0, GFX_OP_LL_DRAW);
@@ -607,6 +654,7 @@ static void test_order(void)
 int main(void)
 {
 	test_boundaries();
+	test_tier1_preflight();
 	test_bytebuf_append();
 	test_stream_push();
 	test_stream_push_unsafe();

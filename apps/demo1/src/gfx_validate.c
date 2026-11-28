@@ -96,6 +96,9 @@ uint32_t available, uint32_t *fixed_size_out, uint64_t *payload_size_out)
 		fixed_size = sizeof(cmd_draw_indexed_t);
 		break;
 	default:
+		if (opcode >= GFX_OP_TIER1_MIN && opcode <= GFX_OP_TIER1_MAX) {
+			return GFX_ERROR_UNSUPPORTED_OPCODE;
+		}
 		return GFX_ERROR_UNKNOWN_OPCODE;
 	}
 	if (available < fixed_size) {

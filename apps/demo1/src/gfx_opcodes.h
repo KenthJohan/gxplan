@@ -9,6 +9,12 @@ extern "C" {
 
 /* Opcode values and record layout are internal to the C command prototype,
  * not a stable binary protocol. */
+/* Reserved for Tier 1 high-level commands. */
+enum {
+	GFX_OP_TIER1_MIN = 0x80,
+	GFX_OP_TIER1_MAX = 0xff
+};
+
 typedef enum {
 	GFX_OP_LL_NOP = 0x00,
 
