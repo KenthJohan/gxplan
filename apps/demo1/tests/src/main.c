@@ -3,11 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Compile the production validator into this standalone test application. */
-#include "../../src/gfx_validate.c"
-#include "../../src/gfx_bytebuf.c"
-#include "../../src/gfx_stream.c"
-#include "../../src/gfx_backend.c"
+#include <gfx/gfx_stream.h>
+#include <gfx/gfx_backend.h>
 
 typedef struct {
 	gfx_backend_t base;

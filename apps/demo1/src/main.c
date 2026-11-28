@@ -1,5 +1,5 @@
-#include "backends/gfx_backend_sdlgpu.h"
-#include "gfx_stream.h"
+#include <gfx/gfx_backend_sdlgpu.h>
+#include <gfx/gfx_stream.h>
 #include "gfx_triangle_shaders.h"
 
 #include <SDL3/SDL.h>

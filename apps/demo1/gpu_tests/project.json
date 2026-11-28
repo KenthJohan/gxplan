@@ -3,6 +3,7 @@
     "type": "application",
     "value": {
         "language": "c",
+        "use": ["gfx"],
         "public": false
     },
     "lang.c": {

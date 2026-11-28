@@ -4,7 +4,8 @@
     "value": {
         "language": "c",
         "use": [
-            "flecs"
+            "flecs",
+            "gfx"
         ],
         "public": false
     },

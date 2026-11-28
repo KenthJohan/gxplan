@@ -71,17 +71,13 @@ static bool test_submit(SDL_GPUCommandBuffer *command)
 	return result;
 }
 
-#include "../../src/gfx_bytebuf.c"
-#include "../../src/gfx_validate.c"
-#include "../../src/gfx_stream.c"
-#include "../../src/gfx_backend.c"
 #define SDL_WaitAndAcquireGPUSwapchainTexture test_acquire
 #define SDL_CreateGPUBuffer                   test_create_buffer
 #define SDL_MapGPUTransferBuffer              test_map_transfer
 #define SDL_BeginGPUCopyPass                  test_begin_copy
 #define SDL_BeginGPURenderPass                test_begin_pass
 #define SDL_SubmitGPUCommandBuffer            test_submit
-#include "../../src/backends/gfx_backend_sdlgpu.c"
+#include "../../../../vendor/gfx/src/backends/gfx_backend_sdlgpu.c"
 #undef SDL_WaitAndAcquireGPUSwapchainTexture
 #undef SDL_CreateGPUBuffer
 #undef SDL_MapGPUTransferBuffer

@@ -1,4 +1,4 @@
-#include "gfx_bytebuf.h"
+#include <gfx/gfx_bytebuf.h>
 
 #include <string.h>
 

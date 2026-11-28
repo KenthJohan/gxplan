@@ -1,4 +1,4 @@
-#include "gfx_backend_sdlgpu.h"
+#include <gfx/gfx_backend_sdlgpu.h>
 
 #include <SDL3/SDL.h>
 #include <math.h>

@@ -60,10 +60,13 @@ non-goals, see [the design note](../../docs/design/opcode-layers.md).
 
 ## Build and run
 
-From the repository root, build with `bake rebuild apps/demo1` and run with
-`bake run apps/demo1`. A working SDL3 video driver, Vulkan implementation and
-display are required. The executable also accepts `--frames N` to exit after
-N frame attempts, including skipped frames; for example,
+The reusable graphics implementation is the `gfx` Bake package in
+`vendor/gfx`; it provides the command stream, validator, dispatcher, and SDL3
+GPU backend. From the repository root, build the package with
+`bake rebuild vendor/gfx`, then build with `bake rebuild apps/demo1` and run
+with `bake run apps/demo1`. A working SDL3 video driver, Vulkan implementation
+and display are required. The executable also accepts `--frames N` to exit
+after N frame attempts, including skipped frames; for example,
 `apps/demo1/.bake/x64-Linux-debug/demo1 --frames 10` on a Linux debug build.
 
 The embedded shaders are generated from `shaders/triangle.vert` and

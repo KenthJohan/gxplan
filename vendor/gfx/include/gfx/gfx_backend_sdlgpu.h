@@ -1,7 +1,7 @@
 #ifndef GFX_BACKEND_SDLGPU_H
 #define GFX_BACKEND_SDLGPU_H
 
-#include "../gfx_backend.h"
+#include "gfx_backend.h"
 
 /* Handle zero is reserved; valid SDL backend handles are 1..GFX_BACKEND_SDLGPU_MAX_HANDLES-1. */
 #define GFX_BACKEND_SDLGPU_MAX_HANDLES 2048u
