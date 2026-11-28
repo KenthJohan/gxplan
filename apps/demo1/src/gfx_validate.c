@@ -16,83 +16,83 @@ uint32_t available, uint32_t *fixed_size_out, uint64_t *payload_size_out)
 	uint64_t payload_size = 0;
 
 	switch (opcode) {
-	case GFX_OP_NOP:
+	case GFX_OP_LL_NOP:
 		fixed_size = sizeof(gfx_cmd_header_t);
 		break;
-	case GFX_OP_WINDOW_CREATE:
+	case GFX_OP_LL_WINDOW_CREATE:
 		fixed_size = sizeof(cmd_window_create_t);
 		break;
-	case GFX_OP_WINDOW_RESIZE:
+	case GFX_OP_LL_WINDOW_RESIZE:
 		fixed_size = sizeof(cmd_window_resize_t);
 		break;
-	case GFX_OP_WINDOW_DESTROY:
+	case GFX_OP_LL_WINDOW_DESTROY:
 		fixed_size = sizeof(cmd_window_destroy_t);
 		break;
-	case GFX_OP_FRAME_BEGIN:
-	case GFX_OP_FRAME_END:
+	case GFX_OP_LL_FRAME_BEGIN:
+	case GFX_OP_LL_FRAME_END:
 		fixed_size = sizeof(cmd_frame_t);
 		break;
-	case GFX_OP_BUFFER_CREATE:
+	case GFX_OP_LL_BUFFER_CREATE:
 		fixed_size = sizeof(cmd_buffer_create_t);
 		break;
-	case GFX_OP_BUFFER_UPLOAD:
+	case GFX_OP_LL_BUFFER_UPLOAD:
 		fixed_size = sizeof(cmd_buffer_upload_t);
 		break;
-	case GFX_OP_BUFFER_DESTROY:
+	case GFX_OP_LL_BUFFER_DESTROY:
 		fixed_size = sizeof(cmd_buffer_destroy_t);
 		break;
-	case GFX_OP_TEXTURE_CREATE:
+	case GFX_OP_LL_TEXTURE_CREATE:
 		fixed_size = sizeof(cmd_texture_create_t);
 		break;
-	case GFX_OP_TEXTURE_UPLOAD:
+	case GFX_OP_LL_TEXTURE_UPLOAD:
 		fixed_size = sizeof(cmd_texture_upload_t);
 		break;
-	case GFX_OP_TEXTURE_DESTROY:
+	case GFX_OP_LL_TEXTURE_DESTROY:
 		fixed_size = sizeof(cmd_texture_destroy_t);
 		break;
-	case GFX_OP_SHADER_CREATE:
+	case GFX_OP_LL_SHADER_CREATE:
 		fixed_size = sizeof(cmd_shader_create_t);
 		break;
-	case GFX_OP_SHADER_DESTROY:
+	case GFX_OP_LL_SHADER_DESTROY:
 		fixed_size = sizeof(cmd_shader_destroy_t);
 		break;
-	case GFX_OP_PIPELINE_CREATE:
+	case GFX_OP_LL_PIPELINE_CREATE:
 		fixed_size = sizeof(cmd_pipeline_create_t);
 		break;
-	case GFX_OP_PIPELINE_DESTROY:
+	case GFX_OP_LL_PIPELINE_DESTROY:
 		fixed_size = sizeof(cmd_pipeline_destroy_t);
 		break;
-	case GFX_OP_PASS_BEGIN:
+	case GFX_OP_LL_PASS_BEGIN:
 		fixed_size = sizeof(cmd_pass_begin_t);
 		break;
-	case GFX_OP_PASS_END:
+	case GFX_OP_LL_PASS_END:
 		fixed_size = sizeof(gfx_cmd_header_t);
 		break;
-	case GFX_OP_SET_VIEWPORT:
+	case GFX_OP_LL_SET_VIEWPORT:
 		fixed_size = sizeof(cmd_set_viewport_t);
 		break;
-	case GFX_OP_SET_SCISSOR:
+	case GFX_OP_LL_SET_SCISSOR:
 		fixed_size = sizeof(cmd_set_scissor_t);
 		break;
-	case GFX_OP_BIND_PIPELINE:
+	case GFX_OP_LL_BIND_PIPELINE:
 		fixed_size = sizeof(cmd_bind_pipeline_t);
 		break;
-	case GFX_OP_BIND_VBUFFER:
+	case GFX_OP_LL_BIND_VBUFFER:
 		fixed_size = sizeof(cmd_bind_vbuffer_t);
 		break;
-	case GFX_OP_BIND_IBUFFER:
+	case GFX_OP_LL_BIND_IBUFFER:
 		fixed_size = sizeof(cmd_bind_ibuffer_t);
 		break;
-	case GFX_OP_BIND_UNIFORM:
+	case GFX_OP_LL_BIND_UNIFORM:
 		fixed_size = sizeof(cmd_bind_uniform_t);
 		break;
-	case GFX_OP_BIND_TEXTURE:
+	case GFX_OP_LL_BIND_TEXTURE:
 		fixed_size = sizeof(cmd_bind_texture_t);
 		break;
-	case GFX_OP_DRAW:
+	case GFX_OP_LL_DRAW:
 		fixed_size = sizeof(cmd_draw_t);
 		break;
-	case GFX_OP_DRAW_INDEXED:
+	case GFX_OP_LL_DRAW_INDEXED:
 		fixed_size = sizeof(cmd_draw_indexed_t);
 		break;
 	default:
@@ -103,37 +103,37 @@ uint32_t available, uint32_t *fixed_size_out, uint64_t *payload_size_out)
 	}
 
 	switch (opcode) {
-	case GFX_OP_WINDOW_CREATE: {
+	case GFX_OP_LL_WINDOW_CREATE: {
 		cmd_window_create_t value;
 		memcpy(&value, cmd, sizeof(value));
 		payload_size = value.title_len;
 		break;
 	}
-	case GFX_OP_BUFFER_UPLOAD: {
+	case GFX_OP_LL_BUFFER_UPLOAD: {
 		cmd_buffer_upload_t value;
 		memcpy(&value, cmd, sizeof(value));
 		payload_size = value.data_size;
 		break;
 	}
-	case GFX_OP_TEXTURE_UPLOAD: {
+	case GFX_OP_LL_TEXTURE_UPLOAD: {
 		cmd_texture_upload_t value;
 		memcpy(&value, cmd, sizeof(value));
 		payload_size = value.data_size;
 		break;
 	}
-	case GFX_OP_SHADER_CREATE: {
+	case GFX_OP_LL_SHADER_CREATE: {
 		cmd_shader_create_t value;
 		memcpy(&value, cmd, sizeof(value));
 		payload_size = value.code_size;
 		break;
 	}
-	case GFX_OP_PIPELINE_CREATE: {
+	case GFX_OP_LL_PIPELINE_CREATE: {
 		cmd_pipeline_create_t value;
 		memcpy(&value, cmd, sizeof(value));
 		payload_size = (uint64_t)value.attr_count * sizeof(gfx_vertex_attr_t);
 		break;
 	}
-	case GFX_OP_BIND_UNIFORM: {
+	case GFX_OP_LL_BIND_UNIFORM: {
 		cmd_bind_uniform_t value;
 		memcpy(&value, cmd, sizeof(value));
 		payload_size = value.data_size;
@@ -152,9 +152,9 @@ gfx_result_t gfx_command_transition(uint16_t opcode, const void *cmd,
 gfx_stream_state_t *state, gfx_handle_t *frame_window)
 {
 	switch (opcode) {
-	case GFX_OP_NOP:
+	case GFX_OP_LL_NOP:
 		break;
-	case GFX_OP_FRAME_BEGIN: {
+	case GFX_OP_LL_FRAME_BEGIN: {
 		cmd_frame_t value;
 		if (*state != GFX_STREAM_OUTSIDE_FRAME) {
 			return GFX_ERROR_INVALID_ORDER;
@@ -164,7 +164,7 @@ gfx_stream_state_t *state, gfx_handle_t *frame_window)
 		*state        = GFX_STREAM_IN_FRAME;
 		break;
 	}
-	case GFX_OP_FRAME_END: {
+	case GFX_OP_LL_FRAME_END: {
 		cmd_frame_t value;
 		if (*state != GFX_STREAM_IN_FRAME) {
 			return GFX_ERROR_INVALID_ORDER;
@@ -177,27 +177,27 @@ gfx_stream_state_t *state, gfx_handle_t *frame_window)
 		*state        = GFX_STREAM_OUTSIDE_FRAME;
 		break;
 	}
-	case GFX_OP_PASS_BEGIN:
+	case GFX_OP_LL_PASS_BEGIN:
 		if (*state != GFX_STREAM_IN_FRAME) {
 			return GFX_ERROR_INVALID_ORDER;
 		}
 		*state = GFX_STREAM_IN_PASS;
 		break;
-	case GFX_OP_PASS_END:
+	case GFX_OP_LL_PASS_END:
 		if (*state != GFX_STREAM_IN_PASS) {
 			return GFX_ERROR_INVALID_ORDER;
 		}
 		*state = GFX_STREAM_IN_FRAME;
 		break;
-	case GFX_OP_SET_VIEWPORT:
-	case GFX_OP_SET_SCISSOR:
-	case GFX_OP_BIND_PIPELINE:
-	case GFX_OP_BIND_VBUFFER:
-	case GFX_OP_BIND_IBUFFER:
-	case GFX_OP_BIND_UNIFORM:
-	case GFX_OP_BIND_TEXTURE:
-	case GFX_OP_DRAW:
-	case GFX_OP_DRAW_INDEXED:
+	case GFX_OP_LL_SET_VIEWPORT:
+	case GFX_OP_LL_SET_SCISSOR:
+	case GFX_OP_LL_BIND_PIPELINE:
+	case GFX_OP_LL_BIND_VBUFFER:
+	case GFX_OP_LL_BIND_IBUFFER:
+	case GFX_OP_LL_BIND_UNIFORM:
+	case GFX_OP_LL_BIND_TEXTURE:
+	case GFX_OP_LL_DRAW:
+	case GFX_OP_LL_DRAW_INDEXED:
 		if (*state != GFX_STREAM_IN_PASS) {
 			return GFX_ERROR_INVALID_ORDER;
 		}
