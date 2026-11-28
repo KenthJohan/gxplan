@@ -1,0 +1,86 @@
+#ifndef GFX_TEST_FIXTURE_H
+#define GFX_TEST_FIXTURE_H
+
+#include <gfx/gfx_stream.h>
+
+#include <stddef.h>
+#include <string.h>
+
+#include "gfx_test_shaders.h"
+
+enum {
+	WINDOW_ID = 1,
+	SWAPCHAIN_ID,
+	BUFFER_ID,
+	VS_ID,
+	FS_ID,
+	PIPELINE_ID
+};
+
+typedef struct {
+	float position[2];
+	float color[3];
+} vertex_t;
+
+static const vertex_t vertices[] = {{{0.0f, -0.75f}, {1.0f, 0.0f, 0.0f}}, {{0.75f, 0.75f}, {0.0f, 1.0f, 0.0f}}, {{-0.75f, 0.75f}, {0.0f, 0.0f, 1.0f}}};
+
+static gfx_result_t shader(gfx_stream_t *stream, gfx_handle_t id, uint8_t stage, const unsigned char *code, uint32_t size)
+{
+	const char entry[] = "main";
+	uint8_t   *payload = SDL_malloc((size_t)size + sizeof(entry) - 1);
+	if (!payload)
+		return GFX_ERROR_BACKEND;
+	memcpy(payload, code, size);
+	memcpy(payload + size, entry, sizeof(entry) - 1);
+	cmd_shader_create_t cmd    = {.shader_id = id, .stage = stage, .format = GFX_SHADER_SPIRV, .entrypoint_len = sizeof(entry) - 1, .code_size = size};
+	gfx_result_t        result = gfx_stream_push(stream, GFX_OP_LL_SHADER_CREATE, 0, &cmd, sizeof(cmd), payload, size + sizeof(entry) - 1);
+	SDL_free(payload);
+	return result;
+}
+
+#define PUSH(stream, opcode, cmd, payload, length) gfx_stream_push((stream), (opcode), 0, &(cmd), sizeof(cmd), (payload), (length))
+
+static gfx_result_t record_setup(gfx_stream_t *stream)
+{
+	const char              title[]  = "gfx SDL3 GPU tests";
+	cmd_window_create_t     window   = {.window_id = WINDOW_ID, .swapchain_tex_id = SWAPCHAIN_ID, .width = 800, .height = 600, .present_mode = GFX_PRESENT_VSYNC, .window_flags = GFX_WINDOW_RESIZABLE | GFX_WINDOW_HIGH_DPI, .title_len = sizeof(title) - 1};
+	cmd_buffer_create_t     buffer   = {.buffer_id = BUFFER_ID, .size_bytes = sizeof(vertices), .usage_flags = GFX_BUFFER_VERTEX};
+	cmd_buffer_upload_t     upload   = {.buffer_id = BUFFER_ID, .data_size = sizeof(vertices)};
+	cmd_pipeline_create_t   pipeline = {.pipeline_id = PIPELINE_ID, .vs_id = VS_ID, .fs_id = FS_ID, .target_window_id = WINDOW_ID, .vertex_stride = sizeof(vertex_t), .attr_count = 2, .topology = GFX_TOPOLOGY_TRIANGLES, .cull_mode = GFX_CULL_NONE, .depth_test = GFX_DEPTH_OFF, .blend_mode = GFX_BLEND_OPAQUE};
+	const gfx_vertex_attr_t attrs[]  = {{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)}, {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
+	if (PUSH(stream, GFX_OP_LL_WINDOW_CREATE, window, title, sizeof(title) - 1) != GFX_OK || PUSH(stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_BUFFER_UPLOAD, upload, vertices, sizeof(vertices)) != GFX_OK)
+		return stream->error;
+	gfx_result_t result = shader(stream, VS_ID, GFX_STAGE_VERTEX, triangle_vertex_spv, triangle_vertex_spv_len);
+	if (result != GFX_OK)
+		return result;
+	result = shader(stream, FS_ID, GFX_STAGE_FRAGMENT, triangle_fragment_spv, triangle_fragment_spv_len);
+	if (result != GFX_OK)
+		return result;
+	return PUSH(stream, GFX_OP_LL_PIPELINE_CREATE, pipeline, attrs, sizeof(attrs));
+}
+
+static gfx_result_t record_frame(gfx_stream_t *stream)
+{
+	cmd_frame_t         frame    = {.window_id = WINDOW_ID};
+	cmd_pass_begin_t    pass     = {.color_tex_id = SWAPCHAIN_ID, .clear_flags = GFX_CLEAR_COLOR, .clear_rgba = {0.08f, 0.1f, 0.15f, 1.0f}};
+	cmd_bind_pipeline_t pipeline = {.pipeline_id = PIPELINE_ID};
+	cmd_bind_vbuffer_t  buffer   = {.buffer_id = BUFFER_ID};
+	cmd_draw_t          draw     = {.vertex_count = 3};
+	gfx_cmd_header_t    end      = {0};
+	if (PUSH(stream, GFX_OP_LL_FRAME_BEGIN, frame, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_PASS_BEGIN, pass, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_BIND_PIPELINE, pipeline, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_BIND_VBUFFER, buffer, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_DRAW, draw, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_PASS_END, end, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_FRAME_END, frame, NULL, 0) != GFX_OK)
+		return stream->error;
+	return GFX_OK;
+}
+
+static gfx_result_t record_teardown(gfx_stream_t *stream)
+{
+	cmd_pipeline_destroy_t pipeline = {.pipeline_id = PIPELINE_ID};
+	cmd_shader_destroy_t   vs = {.shader_id = VS_ID}, fs = {.shader_id = FS_ID};
+	cmd_buffer_destroy_t   buffer = {.buffer_id = BUFFER_ID};
+	cmd_window_destroy_t   window = {.window_id = WINDOW_ID};
+	if (PUSH(stream, GFX_OP_LL_PIPELINE_DESTROY, pipeline, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_SHADER_DESTROY, vs, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_SHADER_DESTROY, fs, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_BUFFER_DESTROY, buffer, NULL, 0) != GFX_OK || PUSH(stream, GFX_OP_LL_WINDOW_DESTROY, window, NULL, 0) != GFX_OK)
+		return stream->error;
+	return GFX_OK;
+}
+
+#endif

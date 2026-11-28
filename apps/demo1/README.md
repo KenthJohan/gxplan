@@ -76,9 +76,12 @@ The embedded shaders are generated from `shaders/triangle.vert` and
 checked in, so those tools are not needed for an ordinary build. The generated
 bytes must be regenerated with the same compiler version for byte-for-byte
 reproducibility. The shaders use entry point `main` and no shader resources.
+The GPU integration test has its own triangle shader fixtures under
+`vendor/gfx/gpu_tests/shaders`; regenerate them with
+`sh vendor/gfx/gpu_tests/shaders/build.sh` after changing those fixtures.
 
-Run the CPU tests with `bake run apps/demo1/tests` and the real GPU integration
-tests with `bake run apps/demo1/gpu_tests`. The latter requires a display and
+Run the CPU tests with `bake run vendor/gfx/tests` and the real GPU integration
+tests with `bake run vendor/gfx/gpu_tests`. The latter requires a display and
 Vulkan GPU driver; it exercises rendering, resize, minimized/restore,
 preflight and injected failure paths. A minimized window does not necessarily
 produce a null SDL swapchain texture; the null-texture case is also injected.

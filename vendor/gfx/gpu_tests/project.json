@@ -1,5 +1,5 @@
 {
-    "id": "demo1_gpu_tests",
+    "id": "gfx_gpu_tests",
     "type": "application",
     "value": {
         "language": "c",

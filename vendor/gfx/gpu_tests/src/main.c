@@ -77,16 +77,14 @@ static bool test_submit(SDL_GPUCommandBuffer *command)
 #define SDL_BeginGPUCopyPass                  test_begin_copy
 #define SDL_BeginGPURenderPass                test_begin_pass
 #define SDL_SubmitGPUCommandBuffer            test_submit
-#include "../../../../vendor/gfx/src/backends/gfx_backend_sdlgpu.c"
+#include "../../src/backends/gfx_backend_sdlgpu.c"
 #undef SDL_WaitAndAcquireGPUSwapchainTexture
 #undef SDL_CreateGPUBuffer
 #undef SDL_MapGPUTransferBuffer
 #undef SDL_BeginGPUCopyPass
 #undef SDL_BeginGPURenderPass
 #undef SDL_SubmitGPUCommandBuffer
-#define main triangle_demo_main
-#include "../../src/main.c"
-#undef main
+#include "gfx_test_fixture.h"
 
 static gfx_backend_t *make_backend(void)
 {
