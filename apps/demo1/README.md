@@ -51,11 +51,16 @@ destruction must all run on the window-creation thread. The caller initializes
 and quits SDL video. The backend owns its SDL GPU device and all resources it
 creates. It waits for the GPU and releases remaining resources during
 destruction. Completed resources persist across streams until destroyed.
-Nonzero handles share one namespace, and creating a duplicate handle or
-using an absent/wrong-type handle is an error. Reusing an ID after destruction
-is permitted; callers must not use a stale reference after reuse. Destroy a
-window's pipelines before destroying the window. Swapchain handles belong to
-their windows and are invalidated with them.
+The SDL backend uses separate, direct-indexed window, texture, buffer, shader
+and pipeline namespaces, each with valid IDs 1 through 2047 (zero is null).
+The same numeric ID can name resources of different types. Creating a duplicate
+within a type, using an absent or out-of-range handle, or treating a handle as
+the wrong type is an error. Swapchains occupy texture slots, so a swapchain
+and another texture cannot share an ID. Reusing an ID after destruction is
+permitted; handles do not carry generations, so callers must not use stale
+references after reuse. Destroy a window's pipelines before destroying the
+window. Swapchain handles belong to their windows and are invalidated with
+them.
 
 Window sizes in create/resize commands are SDL logical window coordinates,
 not drawable pixels. The swapchain is acquired afresh for each frame and

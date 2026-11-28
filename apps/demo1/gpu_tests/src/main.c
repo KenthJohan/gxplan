@@ -273,6 +273,135 @@ static void test_invalid_draw_and_duplicate_handle(void)
 	gfx_backend_destroy(backend);
 }
 
+static void test_separate_handle_namespaces(void)
+{
+	uint8_t                 bytes[16384];
+	gfx_stream_t            stream   = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_backend_t          *backend  = make_backend();
+	const char              title[]  = "shared handles";
+	cmd_window_create_t     window   = {.window_id = 1, .swapchain_tex_id = 1, .width = 320, .height = 240, .present_mode = GFX_PRESENT_VSYNC, .title_len = sizeof(title) - 1};
+	cmd_buffer_create_t     buffer   = {.buffer_id = 1, .size_bytes = sizeof(vertices), .usage_flags = GFX_BUFFER_VERTEX};
+	cmd_buffer_upload_t     upload   = {.buffer_id = 1, .data_size = sizeof(vertices)};
+	cmd_pipeline_create_t   pipeline = {.pipeline_id = 1, .vs_id = 1, .fs_id = 2, .target_window_id = 1, .vertex_stride = sizeof(vertex_t), .attr_count = 2};
+	const gfx_vertex_attr_t attrs[]  = {
+    {.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)},
+    {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
+	assert(PUSH(&stream, GFX_OP_LL_WINDOW_CREATE, window, title, sizeof(title) - 1) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_BUFFER_UPLOAD, upload, vertices, sizeof(vertices)) == GFX_OK);
+	assert(shader(&stream, 1, GFX_STAGE_VERTEX, triangle_vertex_spv, triangle_vertex_spv_len) == GFX_OK);
+	assert(shader(&stream, 2, GFX_STAGE_FRAGMENT, triangle_fragment_spv, triangle_fragment_spv_len) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_PIPELINE_CREATE, pipeline, attrs, sizeof(attrs)) == GFX_OK);
+	check(execute_stream(backend, &stream));
+
+	gfx_stream_reset(&stream);
+	cmd_frame_t         frame         = {.window_id = 1};
+	cmd_pass_begin_t    pass          = {.color_tex_id = 1, .clear_flags = GFX_CLEAR_COLOR};
+	cmd_bind_pipeline_t bind_pipeline = {.pipeline_id = 1};
+	cmd_bind_vbuffer_t  bind_buffer   = {.buffer_id = 1};
+	cmd_draw_t          draw          = {.vertex_count = 3};
+	gfx_cmd_header_t    end           = {0};
+	assert(PUSH(&stream, GFX_OP_LL_FRAME_BEGIN, frame, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_PASS_BEGIN, pass, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_BIND_PIPELINE, bind_pipeline, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_BIND_VBUFFER, bind_buffer, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_DRAW, draw, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_PASS_END, end, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_FRAME_END, frame, NULL, 0) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	sdl_backend_t *ctx = (sdl_backend_t *)backend;
+	assert(ctx->windows[1].acquired_swapchain == NULL);
+	assert(ctx->textures[1].owner_window == 1 && ctx->textures[1].color_format != SDL_GPU_TEXTUREFORMAT_INVALID);
+	assert(ctx->buffers[1].usage_flags == GFX_BUFFER_VERTEX);
+	assert(ctx->shaders[1].format == SDL_GPU_SHADERFORMAT_SPIRV && ctx->shaders[1].sampler_count == 0);
+
+	gfx_stream_reset(&stream);
+	cmd_pipeline_destroy_t destroy_pipeline = {.pipeline_id = 1};
+	cmd_buffer_destroy_t   destroy_buffer   = {.buffer_id = 1};
+	cmd_shader_destroy_t   destroy_vs       = {.shader_id = 1};
+	cmd_shader_destroy_t   destroy_fs       = {.shader_id = 2};
+	cmd_window_destroy_t   destroy_window   = {.window_id = 1};
+	assert(PUSH(&stream, GFX_OP_LL_PIPELINE_DESTROY, destroy_pipeline, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_BUFFER_DESTROY, destroy_buffer, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_SHADER_DESTROY, destroy_vs, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_SHADER_DESTROY, destroy_fs, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_WINDOW_DESTROY, destroy_window, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_WINDOW_CREATE, window, title, sizeof(title) - 1) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_WINDOW_DESTROY, destroy_window, NULL, 0) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	assert(!find_window(ctx, 1) && !find_texture(ctx, 1) && !find_buffer(ctx, 1));
+	gfx_backend_destroy(backend);
+}
+
+static void test_handle_boundaries(void)
+{
+	const gfx_handle_t invalid[] = {0, GFX_SDL_GPU_MAX_HANDLES, UINT32_MAX};
+	uint8_t            bytes[256];
+	for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+		gfx_backend_t *backend = make_backend();
+		sdl_backend_t *ctx     = (sdl_backend_t *)backend;
+		for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+			assert(!find_window(ctx, invalid[i]) && !find_texture(ctx, invalid[i]));
+			assert(!find_buffer(ctx, invalid[i]) && !find_shader(ctx, invalid[i]));
+			assert(!find_pipeline(ctx, invalid[i]));
+		}
+		gfx_stream_t        stream = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+		cmd_buffer_create_t buffer = {.buffer_id = invalid[i], .size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX};
+		assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) == GFX_OK);
+		gfx_execution_result_t result = execute_stream(backend, &stream);
+		assert(result.code == GFX_ERROR_INVALID_HANDLE && result.opcode == GFX_OP_LL_BUFFER_CREATE);
+		gfx_backend_destroy(backend);
+	}
+	gfx_backend_t       *backend        = make_backend();
+	gfx_stream_t         stream         = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	cmd_buffer_create_t  buffer         = {.buffer_id = GFX_SDL_GPU_MAX_HANDLES - 1,
+	         .size_bytes                              = 16,
+	         .usage_flags                             = GFX_BUFFER_VERTEX};
+	cmd_buffer_destroy_t destroy_buffer = {.buffer_id = GFX_SDL_GPU_MAX_HANDLES - 1};
+	assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_BUFFER_DESTROY, destroy_buffer, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_BUFFER_DESTROY, destroy_buffer, NULL, 0) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_stream_reset(&stream);
+	assert(PUSH(&stream, GFX_OP_LL_BUFFER_DESTROY, destroy_buffer, NULL, 0) == GFX_OK);
+	gfx_execution_result_t result = execute_stream(backend, &stream);
+	assert(result.code == GFX_ERROR_INVALID_HANDLE && result.opcode == GFX_OP_LL_BUFFER_DESTROY);
+	gfx_backend_destroy(backend);
+}
+
+static void test_window_ownership(void)
+{
+	uint8_t             bytes[16384];
+	gfx_stream_t        stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_backend_t      *backend = make_backend();
+	const char          title[] = "collision";
+	cmd_window_create_t first   = {.window_id = 1, .swapchain_tex_id = 1, .width = 320, .height = 240, .present_mode = GFX_PRESENT_VSYNC, .title_len = sizeof(title) - 1};
+	cmd_window_create_t second  = first;
+	second.window_id            = 2;
+	assert(PUSH(&stream, GFX_OP_LL_WINDOW_CREATE, first, title, sizeof(title) - 1) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_WINDOW_CREATE, second, title, sizeof(title) - 1) == GFX_OK);
+	gfx_execution_result_t result = execute_stream(backend, &stream);
+	assert(result.code == GFX_ERROR_INVALID_HANDLE && result.opcode == GFX_OP_LL_WINDOW_CREATE);
+	sdl_backend_t *ctx = (sdl_backend_t *)backend;
+	assert(find_window(ctx, 1) && !find_window(ctx, 2));
+	assert(find_texture(ctx, 1)->owner_window == 1);
+	gfx_backend_destroy(backend);
+
+	backend = make_backend();
+	gfx_stream_reset(&stream);
+	assert(record_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_stream_reset(&stream);
+	cmd_window_destroy_t destroy_window = {.window_id = WINDOW_ID};
+	assert(PUSH(&stream, GFX_OP_LL_WINDOW_DESTROY, destroy_window, NULL, 0) == GFX_OK);
+	result = execute_stream(backend, &stream);
+	assert(result.code == GFX_ERROR_INVALID_ORDER && result.opcode == GFX_OP_LL_WINDOW_DESTROY);
+	ctx = (sdl_backend_t *)backend;
+	assert(find_window(ctx, WINDOW_ID)->pipeline_count == 1);
+	gfx_backend_destroy(backend);
+}
+
 static void test_preflight(void)
 {
 	uint8_t        bytes[16384];
@@ -315,6 +444,8 @@ static void test_frame_failure(void)
 	gfx_execution_result_t result = execute_stream(backend, &stream);
 	assert(result.code == GFX_ERROR_INVALID_HANDLE && result.offset == offset);
 	assert(result.opcode == GFX_OP_LL_BIND_PIPELINE && result.message);
+	sdl_backend_t *ctx = (sdl_backend_t *)backend;
+	assert(ctx->windows[WINDOW_ID].acquired_swapchain == NULL);
 	gfx_stream_reset(&stream);
 	assert(record_frame(&stream) == GFX_OK);
 	result = execute_stream(backend, &stream);
@@ -335,6 +466,9 @@ int main(void)
 	test_acquire_outcomes();
 	test_injected_failures();
 	test_invalid_draw_and_duplicate_handle();
+	test_separate_handle_namespaces();
+	test_handle_boundaries();
+	test_window_ownership();
 	SDL_Quit();
 	puts("SDL GPU integration tests passed");
 	return 0;
