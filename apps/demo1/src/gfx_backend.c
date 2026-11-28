@@ -46,6 +46,8 @@ const void *stream, uint32_t size)
 		offset += header.byte_size;
 	}
 	result.offset = size;
+	if (backend->ops->end_stream)
+		result.code = backend->ops->end_stream(backend, &result.message);
 	return result;
 }
 

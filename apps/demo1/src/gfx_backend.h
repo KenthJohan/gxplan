@@ -26,6 +26,9 @@ typedef struct {
 	const void *record, uint32_t record_size, uint32_t *skipped_frames,
 	const char **message);
 	void (*destroy)(gfx_backend_t *backend);
+	/* Optional flush after all records succeed, including for an empty stream.
+	 * On failure, the hook must clean up its own pending work. */
+	gfx_result_t (*end_stream)(gfx_backend_t *backend, const char **message);
 } gfx_backend_ops_t;
 
 struct gfx_backend {
@@ -37,6 +40,8 @@ struct gfx_backend {
  * Runtime failures stop at the failing record; earlier effects are retained.
  * The stream and payload must remain unchanged until this function returns.
  * skipped_frames counts successfully completed frames without a drawable.
+ * A failure in end_stream reports offset=size and opcode=UINT16_MAX. A
+ * backend must clean up or flush pending work on an execute failure.
  */
 gfx_execution_result_t gfx_execute_stream(gfx_backend_t *backend,
 const void *stream, uint32_t size);

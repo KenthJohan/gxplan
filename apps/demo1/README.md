@@ -34,7 +34,10 @@ structurally validated and every opcode is checked for backend support before
 any record is executed. Structural or unsupported-opcode failures therefore
 have no backend effects. The producer owns the byte stream and must keep it
 unchanged until execution returns; payload data is copied into SDL resources
-or transfer buffers before the call returns. Records may be unaligned.
+or transfer buffers before the call returns. Records may be unaligned and
+must be read using `memcpy`, not casts to command-structure pointers. An
+optional backend `end_stream` hook flushes deferred work after all records
+have succeeded; it is not called after preflight or command failures.
 
 Semantic and GPU errors stop at the failing command, with the byte offset,
 opcode, error code and a backend-owned message. Previous effects are not
@@ -45,6 +48,15 @@ swapchain texture is skipped, counted in `skipped_frames`, and is not an
 error. After a successful swapchain acquisition SDL requires submission rather
 than cancellation, including during failure cleanup, so a partially recorded
 frame may be submitted on error. Cleanup errors are logged.
+
+The SDL backend batches consecutive buffer uploads to different buffers in one
+copy pass and submits the batch before a non-upload command or at stream end.
+Uploads to the same buffer start a new batch to preserve write order. If a
+later upload fails, previously recorded uploads are flushed before returning
+the original error; a secondary flush failure is logged. A flush failure before
+another command is reported at that command's offset without executing it;
+an end-of-stream flush failure reports the stream length and opcode
+`UINT16_MAX`. Texture uploads are not yet supported.
 
 SDL video initialization, event processing, backend creation, execution and
 destruction must all run on the window-creation thread. The caller initializes
