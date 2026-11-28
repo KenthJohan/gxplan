@@ -6,8 +6,27 @@
         "use": ["gfx"],
         "public": false
     },
+    "test": {
+        "testsuites": [{
+            "id": "GfxValidator",
+            "testcases": [
+                "test_execute_preflight",
+                "test_tier1_preflight",
+                "test_boundaries",
+                "test_bytebuf_append",
+                "test_stream_push",
+                "test_stream_push_unsafe",
+                "test_push_transitions",
+                "test_push_failures_and_reset",
+                "test_push_payload_sizes",
+                "test_fixed_commands",
+                "test_payloads",
+                "test_order"
+            ]
+        }]
+    },
     "lang.c": {
         "c-standard": "gnu99",
-        "cflags": ["-Wall", "-Wextra", "-Werror"]
+        "cflags": ["-Wall", "-Wextra", "-Werror", "-Wno-error=missing-field-initializers"]
     }
 }
