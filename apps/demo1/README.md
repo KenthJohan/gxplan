@@ -13,19 +13,25 @@ and are read with `memcpy`; payloads are stored inline. The backend targets
 window swapchains only; offscreen render targets are not implemented. These are
 the current implementation details, not the target described below.
 
-## Project goal (target architecture)
+## Target architecture and proposal status
 
 The target is a minimal, backend-neutral rendering and windowing command system
-in C99/C11 with two separated tiers:
+in C99/C11 with two separated tiers. The current implementation and future
+direction are intentionally distinguished; see
+[the opcode design note](../../docs/design/opcode-layers.md) for labels and
+proposal status.
 
-- **High-level commands:** Declarative draw/pass packets, using opcodes in
-  `0x80–0xFF`, compiled into low-level commands. Proposed deterministic,
-  layer-specific ordering and compiler rules are documented in
-  [the opcode design note](../../docs/design/opcode-layers.md).
-- **Low-level commands:** A flat RHI command stream, using `GFX_OP_LL_` opcodes
-  in `0x00–0x3F`, executed by thin rendering backends. The current prototype
-  implements an SDL3 GPU backend; an SDL + OpenGL backend remains part of the
-  target.
+- **ADOPTED boundary:** Reserved high-level opcode range `0x80–0xFF` and
+  low-level opcode range `0x00–0x3F`. A Tier 1 compiler does not exist yet,
+  and no high-level packet layouts are adopted.
+- **IMPLEMENTED:** The low-level RHI command stream uses `GFX_OP_LL_` opcodes
+  and is executed by thin rendering backends. The prototype implements an
+  SDL3 GPU backend.
+- **PROPOSAL:** Declarative draw/pass packets, compilation to low-level
+  commands, draw ordering, instancing, batching, and direct backend calls.
+  These concepts must not be treated as implemented API.
+- **PROPOSAL / future backend:** An SDL + OpenGL backend remains a target,
+  but is not present in the current prototype.
 
 The command stream is an **in-process, host-endian C ABI**, not a wire format.
 It is not designed for network transport, cross-process use, or independent
@@ -39,18 +45,18 @@ inline. Frame compilation, validation, and execution should use caller-owned
 buffers or preallocated backend storage, without per-frame or per-draw
 allocation.
 
-The system stays geometry- and scene-agnostic: vertex and uniform data are
-opaque byte spans, and the protocol does not define meshes, cameras, materials,
-scene graphs, or input events. Flecs is an allowed dependency and its
-containers may be used for implementation storage; they do not add ECS
+**ADOPTED target principle:** The system stays geometry- and scene-agnostic:
+vertex and uniform data are opaque byte spans, and the protocol does not define
+meshes, cameras, materials, scene graphs, or input events. Flecs is an allowed
+dependency and its containers may be used for implementation storage; they do not add ECS
 concepts to the rendering protocol. Tier 1 remains a flat ordered command
 sequence, not a render graph. Frames and passes do not nest, and buffer and
 texture uploads occur outside render passes. `WINDOW_CREATE` registers a
 swapchain texture handle, and `PASS_BEGIN` targets a color texture handle
 uniformly for swapchain or offscreen targets.
 
-For the exploratory two-layer opcode design and possible compiler
-optimizations, see [the design note](../../docs/design/opcode-layers.md).
+For the status-labeled two-layer opcode design, including proposals and
+non-goals, see [the design note](../../docs/design/opcode-layers.md).
 
 ## Build and run
 

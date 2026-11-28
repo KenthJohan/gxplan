@@ -1,20 +1,38 @@
 # Opcode layers and compiler opportunities
 
-- **Status:** Exploring
+- **Status:** Mixed reference: implementation facts, adopted directions, and proposals
 - **Scope:** High-level and low-level opcode relationship; compiler behavior
 
-This note records a possible direction for the rendering command design. It is
-not an API specification, and the examples below do not imply that the
-corresponding opcodes, compiler, or optimizations exist today.
+This note separates implementation reality from future design options. Statements
+and sections are labeled so that readers do not interpret a proposal as an API
+contract or implemented behavior.
+
+## Status vocabulary
+
+- **IMPLEMENTED**: verified in the current prototype and covered by tests.
+- **ADOPTED**: an implementation-ready project direction, but not necessarily present in code.
+- **PROPOSAL**: an option requiring further API decisions and tests before adoption.
+- **DEFERRED**: intentionally not part of v1 or the next implementation step.
+- **OUT OF SCOPE**: excluded from the rendering protocol and not expected in v1.
+
+The labels apply to the following statement or section, not merely to the note
+as a whole. Only **IMPLEMENTED** and **ADOPTED** statements may be cited as
+requirements for implementation work.
 
 ## Two opcode layers
 
-The design uses two opcode ranges:
+**IMPLEMENTED / ADOPTED boundary**
 
-- **High-level opcodes (`0x80–0xFF`)** describe declarative rendering intent,
-  such as draws and passes.
-- **Low-level opcodes (`0x00–0x3F`, named with the `GFX_OP_LL_` prefix)**
-  describe explicit RHI operations for a backend to execute.
+The implementation reserves two opcode ranges for the target architecture:
+
+- **High-level range (`0x80–0xFF`)**: reserved for declarative rendering intent.
+  No packet opcodes or layouts have been adopted yet. These opcodes must be
+  reported as unsupported by the Tier 2-only validator/executor until a Tier 1
+  compiler exists.
+- **Low-level range (`0x00–0x3F`, named with the `GFX_OP_LL_` prefix)**:
+  implemented explicit RHI operations for a backend to execute.
+
+**PROPOSAL**
 
 Commands from both ranges may be mixed in one ordered **Tier 1 input** stream.
 The compiler, not a Tier 2 backend, consumes that mixed input. A Tier 2-only
@@ -41,6 +59,8 @@ stream output.
 
 ## Compiler optimization opportunities
 
+**PROPOSAL**
+
 The following are examples of what a high-level representation could enable.
 They are opportunities to evaluate, not guaranteed behaviors or performance
 claims.
@@ -59,6 +79,8 @@ resource-use information to prove an output is unused, and remains out of
 scope for v1. Transient aliasing is out of scope.
 
 ## Proposed draw ordering
+
+**PROPOSAL**
 
 A single sort key is not enough to express all draw ordering semantics. For
 `GFX_HL_DRAW_PACKET`, the proposed deterministic order is:
@@ -83,6 +105,8 @@ a fixed performance improvement from sorting.
 
 ## Proposed geometry-agnostic instancing
 
+**PROPOSAL**
+
 Instancing can preserve geometry and scene agnosticism: the protocol carries
 opaque per-instance bytes and does not interpret them as transforms, matrices,
 or other scene data. A possible API adds `instance_count` and
@@ -103,6 +127,8 @@ be proven equivalent.
 
 ## Direct backend execution consistency
 
+**PROPOSAL**
+
 If direct backend calls are introduced, only draw-phase bindings and draws may
 bypass Tier 2 records: pipeline, vertex/index buffer, uniform and texture
 bindings, and draw/draw-indexed, all inside an active pass. Resource creation,
@@ -118,6 +144,8 @@ offset and opcode. Maintaining source locations for directly compiled calls
 must therefore be part of the compiled representation.
 
 ## Pass culling and resource aliasing
+
+**DEFERRED / OUT OF SCOPE**
 
 Dead-pass elimination is out of scope for v1. Without explicit resource-use
 metadata, culling can discard observable effects, including clearing a window
@@ -140,6 +168,8 @@ synchronization rules, contrary to the flat-command constraint.
 
 ## Cross-backend justification
 
+**ADOPTED requirement; details below are unresolved**
+
 Every opcode and field must have coherent semantics on both SDL3 GPU and
 SDL + OpenGL before adoption. Similar-looking API calls do not by themselves
 prove that a field maps 1:1:
@@ -154,33 +184,51 @@ prove that a field maps 1:1:
   costs, not a 1:1 mapping. Define common size, stage, slot, alignment and
   update semantics before considering the field justified.
 
-## Contract gaps and current implementation
+## Implementation status and next contract
 
-- The current `gfx_execute_stream` calls `gfx_validate_stream` before checking
-  `backend->ops->supports`. The validator currently returns
-  `GFX_ERROR_UNKNOWN_OPCODE` for an unrecognized high-level opcode, so the
-  proposed `GFX_ERROR_UNSUPPORTED_OPCODE` result for `opcode >= 0x80` is not
-  current behavior. Supporting that exact result requires a deliberate
-  preflight/validator contract change and tests. In all cases rejection must
-  happen before backend execution.
-- The current validator recognizes only Tier 2 opcodes, and no
-  `gfx_compile_highlevel` implementation exists.
-- There are no high-level packet definitions, instancing fields, pass output
-  flags, direct backend draw path, or SDL + OpenGL backend in the current
+### IMPLEMENTED
+
+- `gfx_execute_stream` calls `gfx_validate_stream` before checking
+  `backend->ops->supports`.
+- The current validator recognizes Tier 2 opcodes and returns
+  `GFX_ERROR_UNKNOWN_OPCODE` for unrecognized opcodes.
+- Low-level structural validation and backend support preflight happen before
+  record execution. Unsupported Tier 2 opcodes are reported with their byte
+  offset and opcode.
+- There is no high-level packet compiler or SDL + OpenGL backend in the
   prototype.
 
-The following are therefore proposals or explicit scope constraints, not
-claims about implemented behavior:
+### ADOPTED boundary contract
 
-- Mixed Tier 1 input compiles explicitly to pure Tier 2 output; Tier 2-only
-  backends reject high-level opcodes during preflight.
-- Low-level draw/pass blocks form compiler barriers; resource and window
+- Opcode range `0x80–0xFF` is reserved for Tier 1 input.
+- Tier 1 opcodes are not valid low-level records and must not reach a Tier 2
+  backend's execution callback.
+- Before the first implementation of `gfx_compile_highlevel`, a Tier 2-only
+  executor must reject a complete high-level record in that range with
+  `GFX_ERROR_UNSUPPORTED_OPCODE`, source offset, and opcode.
+- Rejection must occur after structural preflight and before any backend effect.
+- Exact high-level record layouts are not adopted merely by reserving this
+  range.
+
+### CONTRACT GAP
+
+- The validator currently cannot distinguish reserved high-level opcodes from
+  unknown opcodes. Implementing the adopted boundary requires a validator
+  change and tests for high-level records, offsets, and no-execution behavior.
+- No `gfx_compile_highlevel` implementation exists.
+- No high-level packet definitions, instancing fields, pass output flags, or
+  direct backend draw path exist.
+
+### PROPOSALS NOT YET ADOPTED
+
+- Mixed Tier 1 input compiling explicitly to pure Tier 2 output.
+- Low-level draw/pass blocks forming compiler barriers while resource and window
   commands remain explicit and ordered.
-- High-level draws use the proposed deterministic layer-specific ordering,
-  subject to resolving the stated key and depth semantics.
-- Instancing and batching remain candidates pending a sufficient opaque
-  per-instance data and vertex-buffer binding model.
-- Dead-pass elimination and transient texture aliasing are out of scope for
-  v1.
-- Direct backend calls must preserve preflight, order, error and lifetime
-  behavior if introduced.
+- Deterministic layer-specific draw ordering.
+- Instancing and batching.
+- Direct backend draw-phase calls.
+
+### DEFERRED / OUT OF SCOPE
+
+- Dead-pass elimination and pass-flag inference.
+- Transient texture aliasing and graph-like lifetime analysis.
