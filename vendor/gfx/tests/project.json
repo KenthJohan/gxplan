@@ -1,6 +1,6 @@
 {
-    "id": "gfx_validator_tests",
-    "type": "application",
+    "id": "gfx_tests",
+    "type": "test",
     "value": {
         "language": "c",
         "use": ["gfx"],
@@ -23,10 +23,29 @@
                 "test_payloads",
                 "test_order"
             ]
+        }, {
+            "id": "GfxGpu",
+            "setup": true,
+            "teardown": true,
+            "testcases": [
+                "test_demo",
+                "test_upload_batching",
+                "test_upload_batch_failures",
+                "test_preflight",
+                "test_frame_failure",
+                "test_invalid_upload",
+                "test_acquire_outcomes",
+                "test_injected_failures",
+                "test_invalid_draw_and_duplicate_handle",
+                "test_separate_handle_namespaces",
+                "test_handle_boundaries",
+                "test_window_ownership"
+            ]
         }]
     },
     "lang.c": {
         "c-standard": "gnu99",
-        "cflags": ["-Wall", "-Wextra", "-Werror", "-Wno-error=missing-field-initializers"]
+        "cflags": ["-Wall", "-Wextra", "-Werror", "-Wno-error=missing-field-initializers"],
+        "lib": ["SDL3"]
     }
 }
