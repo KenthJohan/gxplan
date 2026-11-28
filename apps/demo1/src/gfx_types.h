@@ -7,9 +7,6 @@
 extern "C" {
 #endif
 
-#define GFX_PROTOCOL_VERSION_MAJOR 1
-#define GFX_PROTOCOL_VERSION_MINOR 0
-
 typedef uint32_t gfx_handle_t;
 #define GFX_NULL_HANDLE ((gfx_handle_t)0)
 
@@ -59,6 +56,10 @@ typedef enum {
 	GFX_STAGE_VERTEX   = 1,
 	GFX_STAGE_FRAGMENT = 2
 } gfx_shader_stage_t;
+
+typedef enum {
+	GFX_SHADER_SPIRV = 1
+} gfx_shader_format_t;
 
 typedef enum {
 	GFX_ATTR_FLOAT       = 1,

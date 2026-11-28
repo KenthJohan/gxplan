@@ -1,0 +1,13 @@
+{
+    "id": "demo1_gpu_tests",
+    "type": "application",
+    "value": {
+        "language": "c",
+        "public": false
+    },
+    "lang.c": {
+        "c-standard": "gnu99",
+        "cflags": ["-Wall", "-Wextra", "-Werror"],
+        "lib": ["SDL3"]
+    }
+}

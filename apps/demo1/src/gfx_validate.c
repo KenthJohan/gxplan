@@ -124,7 +124,7 @@ uint32_t available, uint32_t *fixed_size_out, uint64_t *payload_size_out)
 	case GFX_OP_LL_SHADER_CREATE: {
 		cmd_shader_create_t value;
 		memcpy(&value, cmd, sizeof(value));
-		payload_size = value.code_size;
+		payload_size = (uint64_t)value.code_size + value.entrypoint_len;
 		break;
 	}
 	case GFX_OP_LL_PIPELINE_CREATE: {

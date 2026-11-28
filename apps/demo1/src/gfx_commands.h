@@ -15,9 +15,10 @@ extern "C" {
  * A record consists of its fixed command struct followed by its payload,
  * padded to four bytes. header.byte_size includes the header and padding.
  * WINDOW_CREATE carries title_len bytes; BUFFER_UPLOAD, TEXTURE_UPLOAD,
- * SHADER_CREATE and BIND_UNIFORM carry data_size, data_size, code_size and
- * data_size bytes respectively. PIPELINE_CREATE carries attr_count
- * gfx_vertex_attr_t values. All other commands have no payload.
+ * SHADER_CREATE and BIND_UNIFORM carry data_size, data_size, code_size plus
+ * entrypoint_len, and data_size bytes respectively. A shader payload contains
+ * code followed by a non-NUL-terminated entry point. PIPELINE_CREATE carries
+ * attr_count gfx_vertex_attr_t values. All other commands have no payload.
  *
  * Each stream must contain complete frames and passes. Passes are nested in
  * frames, rendering state and draw commands are confined to passes, and
@@ -30,7 +31,7 @@ typedef struct {
 	gfx_cmd_header_t header;
 	gfx_handle_t     window_id;
 	gfx_handle_t     swapchain_tex_id;
-	uint16_t         width;
+	uint16_t         width;  /* Logical window coordinates. */
 	uint16_t         height;
 	uint8_t          present_mode;
 	uint8_t          window_flags;
@@ -40,8 +41,8 @@ typedef struct {
 typedef struct {
 	gfx_cmd_header_t header;
 	gfx_handle_t     window_id;
-	uint16_t         pixel_width;
-	uint16_t         pixel_height;
+	uint16_t         width;
+	uint16_t         height;
 } cmd_window_resize_t;
 
 typedef struct {
@@ -102,8 +103,13 @@ typedef struct {
 	gfx_cmd_header_t header;
 	gfx_handle_t     shader_id;
 	uint8_t          stage;
-	uint8_t          _pad[3];
+	uint8_t          format;
+	uint16_t         entrypoint_len;
 	uint32_t         code_size;
+	uint32_t         sampler_count;
+	uint32_t         storage_texture_count;
+	uint32_t         storage_buffer_count;
+	uint32_t         uniform_buffer_count;
 } cmd_shader_create_t;
 
 typedef struct {
@@ -116,6 +122,7 @@ typedef struct {
 	gfx_handle_t     pipeline_id;
 	gfx_handle_t     vs_id;
 	gfx_handle_t     fs_id;
+	gfx_handle_t     target_window_id; /* Pipeline color target compatibility. */
 	uint16_t         vertex_stride;
 	uint8_t          attr_count;
 	uint8_t          topology;
@@ -220,9 +227,6 @@ typedef struct {
  * checked. A producer must separately report recording failures.
  */
 gfx_validation_result_t gfx_validate_stream(const void *cmd_stream, uint32_t stream_bytes);
-
-/* A backend must validate the entire stream before executing any command. */
-int32_t gfx_execute_stream(void *backend_ctx, const void *cmd_stream, uint32_t stream_bytes);
 
 #ifdef __cplusplus
 }

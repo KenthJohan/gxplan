@@ -1,0 +1,83 @@
+# Graphics command demo
+
+The demo records in-process commands and executes them through a backend-neutral
+dispatcher. The first implementation uses SDL3 GPU with Vulkan and SPIR-V.
+It creates a resizable window and draws a colored triangle until the window
+is closed.
+
+## Build and run
+
+From the repository root, build with `bake rebuild apps/demo1` and run with
+`bake run apps/demo1`. A working SDL3 video driver, Vulkan implementation and
+display are required. The executable also accepts `--frames N` to exit after
+N frame attempts, including skipped frames; for example,
+`apps/demo1/.bake/x64-Linux-debug/demo1 --frames 10` on a Linux debug build.
+
+The embedded shaders are generated from `shaders/triangle.vert` and
+`shaders/triangle.frag`. After changing either shader, run
+`sh apps/demo1/shaders/build.sh` from the repository root. Generation requires
+`glslc`, `spirv-val` and `xxd`; the generated `src/gfx_triangle_shaders.h` is
+checked in, so those tools are not needed for an ordinary build. The generated
+bytes must be regenerated with the same compiler version for byte-for-byte
+reproducibility. The shaders use entry point `main` and no shader resources.
+
+Run the CPU tests with `bake run apps/demo1/tests` and the real GPU integration
+tests with `bake run apps/demo1/gpu_tests`. The latter requires a display and
+Vulkan GPU driver; it exercises rendering, resize, minimized/restore,
+preflight and injected failure paths. A minimized window does not necessarily
+produce a null SDL swapchain texture; the null-texture case is also injected.
+
+## Backend contract
+
+`gfx_backend_t` delegates command execution to backend operations. A stream is
+structurally validated and every opcode is checked for backend support before
+any record is executed. Structural or unsupported-opcode failures therefore
+have no backend effects. The producer owns the byte stream and must keep it
+unchanged until execution returns; payload data is copied into SDL resources
+or transfer buffers before the call returns. Records may be unaligned.
+
+Semantic and GPU errors stop at the failing command, with the byte offset,
+opcode, error code and a backend-owned message. Previous effects are not
+rolled back. For the SDL backend, any execution error makes the context
+unusable; destroy it rather than submitting further streams. Errors in
+preflight do not poison the context. A successful frame with no available
+swapchain texture is skipped, counted in `skipped_frames`, and is not an
+error. After a successful swapchain acquisition SDL requires submission rather
+than cancellation, including during failure cleanup, so a partially recorded
+frame may be submitted on error. Cleanup errors are logged.
+
+SDL video initialization, event processing, backend creation, execution and
+destruction must all run on the window-creation thread. The caller initializes
+and quits SDL video. The backend owns its SDL GPU device and all resources it
+creates. It waits for the GPU and releases remaining resources during
+destruction. Completed resources persist across streams until destroyed.
+Nonzero handles share one namespace, and creating a duplicate handle or
+using an absent/wrong-type handle is an error. Reusing an ID after destruction
+is permitted; callers must not use a stale reference after reuse. Destroy a
+window's pipelines before destroying the window. Swapchain handles belong to
+their windows and are invalidated with them.
+
+Window sizes in create/resize commands are SDL logical window coordinates,
+not drawable pixels. The swapchain is acquired afresh for each frame and
+SDL's default viewport uses the acquired drawable size; resizing and pixel
+density changes therefore do not require a fixed-size framebuffer. An explicit
+viewport uses drawable pixels. A frame's color target must be that window's
+swapchain handle. Pipelines explicitly name the window whose swapchain format
+they target. Resource/window operations are restricted to outside frames by
+this backend, although the structural validator permits them outside passes.
+
+The SDL backend supports NOP; window create/resize/destroy; frame begin/end;
+vertex buffer create/upload/destroy; shader create/destroy; pipeline
+create/destroy; pass begin/end; viewport, pipeline and vertex-buffer bindings;
+and non-indexed draw. Other known opcodes fail preflight. Command flags must be
+zero. The implemented subset accepts vsync, resizable/high-DPI windows,
+vertex-only buffers, SPIR-V vertex/fragment shaders without resources, and
+triangle-list opaque pipelines without depth or culling. Pipelines support up
+to 16 distinct float/float2/float3/float4 attributes in vertex slot zero;
+stride and attribute offsets are four-byte aligned. Upload offsets and sizes
+are four-byte aligned and bounded by buffer size. Draws require both bindings
+and a range within the vertex buffer; vertex binding offsets must be four-byte
+aligned. Newly created buffer contents are
+undefined until uploaded. Passes clear the window color target and do not use
+depth. Other values fail explicitly at execution. The format is an internal C
+representation, not a versioned or portable binary protocol.

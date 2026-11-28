@@ -1,0 +1,341 @@
+#include <assert.h>
+#include <stdio.h>
+#include <SDL3/SDL.h>
+
+static int  acquire_mode;
+static bool fail_buffer_creation;
+static bool fail_upload_mapping;
+static bool fail_render_pass;
+static bool fail_submission;
+
+static bool test_acquire(SDL_GPUCommandBuffer *command, SDL_Window *window,
+SDL_GPUTexture **texture, Uint32 *width, Uint32 *height)
+{
+	if (acquire_mode == 1) {
+		*texture = NULL;
+		*width = *height = 0;
+		return true;
+	}
+	if (acquire_mode == 2) {
+		SDL_SetError("injected swapchain acquisition failure");
+		return false;
+	}
+	return SDL_WaitAndAcquireGPUSwapchainTexture(command, window, texture, width, height);
+}
+
+static SDL_GPUBuffer *test_create_buffer(SDL_GPUDevice *device, const SDL_GPUBufferCreateInfo *info)
+{
+	if (fail_buffer_creation) {
+		SDL_SetError("injected buffer creation failure");
+		return NULL;
+	}
+	return SDL_CreateGPUBuffer(device, info);
+}
+
+static void *test_map_transfer(SDL_GPUDevice *device, SDL_GPUTransferBuffer *buffer, bool cycle)
+{
+	if (fail_upload_mapping) {
+		SDL_SetError("injected upload mapping failure");
+		return NULL;
+	}
+	return SDL_MapGPUTransferBuffer(device, buffer, cycle);
+}
+
+static SDL_GPURenderPass *test_begin_pass(SDL_GPUCommandBuffer *command,
+const SDL_GPUColorTargetInfo *targets, Uint32 count, const SDL_GPUDepthStencilTargetInfo *depth)
+{
+	if (fail_render_pass) {
+		SDL_SetError("injected render pass failure");
+		return NULL;
+	}
+	return SDL_BeginGPURenderPass(command, targets, count, depth);
+}
+
+static bool test_submit(SDL_GPUCommandBuffer *command)
+{
+	bool result = SDL_SubmitGPUCommandBuffer(command);
+	if (result && fail_submission) {
+		SDL_SetError("injected submission failure");
+		return false;
+	}
+	return result;
+}
+
+#include "../../src/gfx_bytebuf.c"
+#include "../../src/gfx_validate.c"
+#include "../../src/gfx_stream.c"
+#include "../../src/gfx_backend.c"
+#define SDL_WaitAndAcquireGPUSwapchainTexture test_acquire
+#define SDL_CreateGPUBuffer                   test_create_buffer
+#define SDL_MapGPUTransferBuffer              test_map_transfer
+#define SDL_BeginGPURenderPass                test_begin_pass
+#define SDL_SubmitGPUCommandBuffer            test_submit
+#include "../../src/gfx_sdl_gpu.c"
+#undef SDL_WaitAndAcquireGPUSwapchainTexture
+#undef SDL_CreateGPUBuffer
+#undef SDL_MapGPUTransferBuffer
+#undef SDL_BeginGPURenderPass
+#undef SDL_SubmitGPUCommandBuffer
+#define main triangle_demo_main
+#include "../../src/main.c"
+#undef main
+
+static gfx_backend_t *make_backend(void)
+{
+	const char    *error   = NULL;
+	gfx_backend_t *backend = gfx_sdl_gpu_create(&error);
+	if (!backend)
+		fprintf(stderr, "GPU creation: %s\n", error);
+	assert(backend);
+	return backend;
+}
+
+static void check(gfx_execution_result_t result)
+{
+	if (result.code != GFX_OK) {
+		fprintf(stderr, "execution failed: %d offset %u opcode %u: %s\n",
+		result.code, result.offset, result.opcode, result.message ? result.message : "no detail");
+	}
+	assert(result.code == GFX_OK);
+}
+
+static gfx_execution_result_t execute_stream(gfx_backend_t *backend, gfx_stream_t *stream)
+{
+	return gfx_execute_stream(backend, stream->bytes.buf, stream->bytes.offset);
+}
+
+static void test_demo(void)
+{
+	uint8_t        bytes[16384];
+	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_backend_t *backend = make_backend();
+	assert(record_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	for (int i = 0; i < 3; i++) {
+		gfx_stream_reset(&stream);
+		assert(record_frame(&stream) == GFX_OK);
+		gfx_execution_result_t result = execute_stream(backend, &stream);
+		check(result);
+		assert(result.skipped_frames == 0);
+	}
+	gfx_stream_reset(&stream);
+	cmd_window_resize_t resize = {.window_id = WINDOW_ID, .width = 640, .height = 480};
+	assert(PUSH(&stream, GFX_OP_LL_WINDOW_RESIZE, resize, NULL, 0) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	int          count   = 0;
+	SDL_Window **windows = SDL_GetWindows(&count);
+	assert(windows && count == 1);
+	assert(SDL_SyncWindow(windows[0]));
+	int width, height;
+	assert(SDL_GetWindowSize(windows[0], &width, &height));
+	assert(width == 640 && height == 480);
+	gfx_stream_reset(&stream);
+	assert(record_frame(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	assert(SDL_MinimizeWindow(windows[0]));
+	assert(SDL_SyncWindow(windows[0]));
+	gfx_stream_reset(&stream);
+	assert(record_frame(&stream) == GFX_OK);
+	gfx_execution_result_t minimized = execute_stream(backend, &stream);
+	check(minimized);
+	printf("minimized frame: %u skipped\n", minimized.skipped_frames);
+	assert(SDL_RestoreWindow(windows[0]));
+	assert(SDL_SyncWindow(windows[0]));
+	SDL_free(windows);
+	gfx_stream_reset(&stream);
+	assert(record_frame(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_stream_reset(&stream);
+	assert(record_teardown(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_backend_destroy(backend);
+}
+
+static void test_invalid_upload(void)
+{
+	uint8_t        bytes[16384];
+	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_backend_t *backend = make_backend();
+	assert(record_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_stream_reset(&stream);
+	uint32_t            data[2] = {1, 2};
+	cmd_buffer_upload_t upload  = {.buffer_id = BUFFER_ID, .dst_offset = sizeof(vertices) - 4, .data_size = sizeof(data)};
+	assert(PUSH(&stream, GFX_OP_LL_BUFFER_UPLOAD, upload, data, sizeof(data)) == GFX_OK);
+	gfx_execution_result_t result = execute_stream(backend, &stream);
+	assert(result.code == GFX_ERROR_UNSUPPORTED_VALUE && result.offset == 0);
+	assert(result.opcode == GFX_OP_LL_BUFFER_UPLOAD && result.message);
+	gfx_backend_destroy(backend);
+}
+
+static void test_acquire_outcomes(void)
+{
+	uint8_t        bytes[16384];
+	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_backend_t *backend = make_backend();
+	assert(record_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_stream_reset(&stream);
+	assert(record_frame(&stream) == GFX_OK);
+	acquire_mode                  = 1;
+	gfx_execution_result_t result = execute_stream(backend, &stream);
+	assert(result.code == GFX_OK && result.skipped_frames == 1);
+	acquire_mode = 0;
+	result       = execute_stream(backend, &stream);
+	check(result);
+	assert(result.skipped_frames == 0);
+	acquire_mode = 2;
+	result       = execute_stream(backend, &stream);
+	acquire_mode = 0;
+	assert(result.code == GFX_ERROR_BACKEND && result.opcode == GFX_OP_LL_FRAME_BEGIN);
+	assert(result.message && strstr(result.message, "injected swapchain"));
+	gfx_backend_destroy(backend);
+}
+
+static void test_injected_failures(void)
+{
+	uint8_t        bytes[16384];
+	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_backend_t *backend = make_backend();
+	assert(record_setup(&stream) == GFX_OK);
+	fail_buffer_creation          = true;
+	gfx_execution_result_t result = execute_stream(backend, &stream);
+	fail_buffer_creation          = false;
+	assert(result.code == GFX_ERROR_BACKEND && result.opcode == GFX_OP_LL_BUFFER_CREATE);
+	assert(result.message && strstr(result.message, "injected buffer"));
+	gfx_backend_destroy(backend);
+
+	backend = make_backend();
+	gfx_stream_reset(&stream);
+	assert(record_setup(&stream) == GFX_OK);
+	fail_upload_mapping = true;
+	result              = execute_stream(backend, &stream);
+	fail_upload_mapping = false;
+	assert(result.code == GFX_ERROR_BACKEND && result.opcode == GFX_OP_LL_BUFFER_UPLOAD);
+	assert(result.message && strstr(result.message, "injected upload"));
+	gfx_backend_destroy(backend);
+
+	for (int failure = 0; failure < 2; failure++) {
+		backend = make_backend();
+		gfx_stream_reset(&stream);
+		assert(record_setup(&stream) == GFX_OK);
+		check(execute_stream(backend, &stream));
+		gfx_stream_reset(&stream);
+		assert(record_frame(&stream) == GFX_OK);
+		fail_render_pass = failure == 0;
+		fail_submission  = failure == 1;
+		result           = execute_stream(backend, &stream);
+		fail_render_pass = false;
+		fail_submission  = false;
+		assert(result.code == GFX_ERROR_BACKEND);
+		assert(result.opcode == (failure == 0 ? GFX_OP_LL_PASS_BEGIN : GFX_OP_LL_FRAME_END));
+		assert(result.message && strstr(result.message, "injected"));
+		gfx_backend_destroy(backend);
+	}
+}
+
+static void test_invalid_draw_and_duplicate_handle(void)
+{
+	uint8_t        bytes[16384];
+	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_backend_t *backend = make_backend();
+	assert(record_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_stream_reset(&stream);
+	cmd_buffer_create_t duplicate = {.buffer_id = BUFFER_ID, .size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX};
+	assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, duplicate, NULL, 0) == GFX_OK);
+	gfx_execution_result_t result = execute_stream(backend, &stream);
+	assert(result.code == GFX_ERROR_INVALID_HANDLE && result.opcode == GFX_OP_LL_BUFFER_CREATE);
+	gfx_backend_destroy(backend);
+
+	backend = make_backend();
+	gfx_stream_reset(&stream);
+	assert(record_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_stream_reset(&stream);
+	cmd_frame_t         frame    = {.window_id = WINDOW_ID};
+	cmd_pass_begin_t    pass     = {.color_tex_id = SWAPCHAIN_ID, .clear_flags = GFX_CLEAR_COLOR};
+	cmd_bind_pipeline_t pipeline = {.pipeline_id = PIPELINE_ID};
+	cmd_bind_vbuffer_t  buffer   = {.buffer_id = BUFFER_ID};
+	cmd_draw_t          draw     = {.first_vertex = 1, .vertex_count = 3};
+	gfx_cmd_header_t    end      = {0};
+	assert(PUSH(&stream, GFX_OP_LL_FRAME_BEGIN, frame, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_PASS_BEGIN, pass, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_BIND_PIPELINE, pipeline, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_BIND_VBUFFER, buffer, NULL, 0) == GFX_OK);
+	uint32_t offset = stream.bytes.offset;
+	assert(PUSH(&stream, GFX_OP_LL_DRAW, draw, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_PASS_END, end, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_FRAME_END, frame, NULL, 0) == GFX_OK);
+	result = execute_stream(backend, &stream);
+	assert(result.code == GFX_ERROR_UNSUPPORTED_VALUE && result.opcode == GFX_OP_LL_DRAW);
+	assert(result.offset == offset);
+	gfx_backend_destroy(backend);
+}
+
+static void test_preflight(void)
+{
+	uint8_t        bytes[16384];
+	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_backend_t *backend = make_backend();
+	assert(record_setup(&stream) == GFX_OK);
+	cmd_texture_destroy_t unsupported = {.tex_id = 100};
+	uint32_t              offset      = stream.bytes.offset;
+	assert(PUSH(&stream, GFX_OP_LL_TEXTURE_DESTROY, unsupported, NULL, 0) == GFX_OK);
+	gfx_execution_result_t result = execute_stream(backend, &stream);
+	assert(result.code == GFX_ERROR_UNSUPPORTED_OPCODE && result.offset == offset);
+	assert(result.opcode == GFX_OP_LL_TEXTURE_DESTROY);
+	gfx_stream_reset(&stream);
+	assert(record_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_stream_reset(&stream);
+	assert(record_teardown(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_backend_destroy(backend);
+}
+
+static void test_frame_failure(void)
+{
+	uint8_t        bytes[16384];
+	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_backend_t *backend = make_backend();
+	assert(record_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_stream_reset(&stream);
+	cmd_frame_t         frame   = {.window_id = WINDOW_ID};
+	cmd_pass_begin_t    pass    = {.color_tex_id = SWAPCHAIN_ID, .clear_flags = GFX_CLEAR_COLOR};
+	cmd_bind_pipeline_t missing = {.pipeline_id = 9999};
+	gfx_cmd_header_t    end     = {0};
+	assert(PUSH(&stream, GFX_OP_LL_FRAME_BEGIN, frame, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_PASS_BEGIN, pass, NULL, 0) == GFX_OK);
+	uint32_t offset = stream.bytes.offset;
+	assert(PUSH(&stream, GFX_OP_LL_BIND_PIPELINE, missing, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_PASS_END, end, NULL, 0) == GFX_OK);
+	assert(PUSH(&stream, GFX_OP_LL_FRAME_END, frame, NULL, 0) == GFX_OK);
+	gfx_execution_result_t result = execute_stream(backend, &stream);
+	assert(result.code == GFX_ERROR_INVALID_HANDLE && result.offset == offset);
+	assert(result.opcode == GFX_OP_LL_BIND_PIPELINE && result.message);
+	gfx_stream_reset(&stream);
+	assert(record_frame(&stream) == GFX_OK);
+	result = execute_stream(backend, &stream);
+	assert(result.code == GFX_ERROR_BACKEND && result.offset == 0);
+	gfx_backend_destroy(backend);
+}
+
+int main(void)
+{
+	if (!SDL_Init(SDL_INIT_VIDEO)) {
+		fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+		return 1;
+	}
+	test_demo();
+	test_preflight();
+	test_frame_failure();
+	test_invalid_upload();
+	test_acquire_outcomes();
+	test_injected_failures();
+	test_invalid_draw_and_duplicate_handle();
+	SDL_Quit();
+	puts("SDL GPU integration tests passed");
+	return 0;
+}

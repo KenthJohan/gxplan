@@ -6,14 +6,75 @@
 #include "../../src/gfx_validate.c"
 #include "../../src/gfx_bytebuf.c"
 #include "../../src/gfx_stream.c"
-#include "../../src/test_record_two_pass_demo.c"
+#include "../../src/gfx_backend.c"
 
-int32_t gfx_execute_stream(void *backend_ctx, const void *stream, uint32_t size)
+typedef struct {
+	gfx_backend_t base;
+	unsigned executions;
+	uint16_t unsupported;
+	uint16_t fail_opcode;
+	uint16_t seen[8];
+} mock_backend_t;
+
+static int mock_supports(gfx_backend_t *base, uint16_t opcode)
 {
-	unsigned *executions = backend_ctx;
-	assert(gfx_validate_stream(stream, size).code == GFX_OK);
-	(*executions)++;
-	return 0;
+	mock_backend_t *mock = (mock_backend_t *)base;
+	return opcode != mock->unsupported;
+}
+
+static gfx_result_t mock_execute(gfx_backend_t *base, uint16_t opcode,
+const void *record, uint32_t size, uint32_t *skipped_frames, const char **message)
+{
+	mock_backend_t *mock = (mock_backend_t *)base;
+	(void)record;
+	(void)size;
+	(void)skipped_frames;
+	assert(mock->executions < sizeof(mock->seen) / sizeof(mock->seen[0]));
+	mock->seen[mock->executions++] = opcode;
+	if (opcode == mock->fail_opcode) {
+		*message = "mock failure";
+		return GFX_ERROR_BACKEND;
+	}
+	return GFX_OK;
+}
+
+static void test_execute_preflight(void)
+{
+	static const gfx_backend_ops_t ops = {mock_supports, mock_execute, NULL};
+	mock_backend_t mock = {
+		.base = {&ops},
+		.unsupported = GFX_OP_LL_WINDOW_DESTROY,
+		.fail_opcode = UINT16_MAX
+	};
+	uint8_t bytes[128] = {0};
+	gfx_stream_t stream = {.bytes = {.buf = bytes + 1, .capacity = sizeof(bytes) - 1}};
+	gfx_cmd_header_t nop = {0};
+	cmd_window_destroy_t destroy = {.window_id = 1};
+	gfx_execution_result_t result;
+
+	assert(gfx_stream_push(&stream, GFX_OP_LL_NOP, 0, &nop,
+	       sizeof(nop), NULL, 0) == GFX_OK);
+	assert(gfx_stream_push(&stream, GFX_OP_LL_WINDOW_DESTROY, 0, &destroy,
+	       sizeof(destroy), NULL, 0) == GFX_OK);
+	result = gfx_execute_stream(&mock.base, stream.bytes.buf, stream.bytes.offset);
+	assert(result.code == GFX_ERROR_UNSUPPORTED_OPCODE);
+	assert(result.offset == sizeof(nop) && result.opcode == GFX_OP_LL_WINDOW_DESTROY);
+	assert(mock.executions == 0);
+
+	mock.unsupported = UINT16_MAX;
+	result = gfx_execute_stream(&mock.base, stream.bytes.buf, stream.bytes.offset - 1);
+	assert(result.code == GFX_ERROR_TRUNCATED_RECORD && mock.executions == 0);
+	result = gfx_execute_stream(&mock.base, stream.bytes.buf, stream.bytes.offset);
+	assert(result.code == GFX_OK && result.offset == stream.bytes.offset);
+	assert(mock.executions == 2);
+	assert(mock.seen[0] == GFX_OP_LL_NOP && mock.seen[1] == GFX_OP_LL_WINDOW_DESTROY);
+
+	mock.executions = 0;
+	mock.fail_opcode = GFX_OP_LL_WINDOW_DESTROY;
+	result = gfx_execute_stream(&mock.base, stream.bytes.buf, stream.bytes.offset);
+	assert(result.code == GFX_ERROR_BACKEND && result.offset == sizeof(nop));
+	assert(result.opcode == GFX_OP_LL_WINDOW_DESTROY);
+	assert(strcmp(result.message, "mock failure") == 0 && mock.executions == 2);
 }
 
 static void expect(const void *stream, uint32_t size, gfx_result_t code,
@@ -519,7 +580,6 @@ static void test_order(void)
 
 int main(void)
 {
-	unsigned executions = 0;
 	test_boundaries();
 	test_bytebuf_append();
 	test_stream_push();
@@ -530,8 +590,7 @@ int main(void)
 	test_fixed_commands();
 	test_payloads();
 	test_order();
-	record_two_pass_demo(&executions);
-	assert(executions == 1);
+	test_execute_preflight();
 	puts("gfx validator tests passed");
 	return 0;
 }
