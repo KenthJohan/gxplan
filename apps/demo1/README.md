@@ -48,6 +48,9 @@ texture uploads occur outside render passes. `WINDOW_CREATE` registers a
 swapchain texture handle, and `PASS_BEGIN` targets a color texture handle
 uniformly for swapchain or offscreen targets.
 
+For the exploratory two-layer opcode design and possible compiler
+optimizations, see [the design note](../../docs/design/opcode-layers.md).
+
 ## Build and run
 
 From the repository root, build with `bake rebuild apps/demo1` and run with
