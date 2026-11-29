@@ -268,6 +268,55 @@ void GfxValidator_test_stream_push_unsafe(void)
 	expect(bytes, stream.bytes.offset, GFX_ERROR_UNKNOWN_OPCODE, 0, 0xffff);
 }
 
+void GfxValidator_test_stream_pushv(void)
+{
+	uint8_t                bytes[128] = {0};
+	uint8_t                expected[sizeof(bytes)] = {0};
+	const char             title[] = "abc";
+	cmd_window_create_t    window = {.title_len = 3};
+	cmd_frame_t            frame = {.window_id = 1};
+	gfx_cmd_header_t       high = {0};
+	gfx_stream_t           stream = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_stream_t           reference = {.bytes = {.buf = expected, .capacity = sizeof(expected)}};
+	const gfx_stream_record_t window_record = {.opcode = GFX_OP_LL_WINDOW_CREATE, .flags = 7, .cmd = &window, .cmd_size = sizeof(window), .extra = title, .extra_size = 3};
+	const gfx_stream_record_t begin_record = {.opcode = GFX_OP_LL_FRAME_BEGIN, .cmd = &frame, .cmd_size = sizeof(frame)};
+	const gfx_stream_record_t high_record = {.opcode = GFX_OP_TIER1_MIN, .cmd = &high, .cmd_size = sizeof(high), .unsafe = true};
+	const gfx_stream_record_t end_record = {.opcode = GFX_OP_LL_FRAME_END, .cmd = &frame, .cmd_size = sizeof(frame)};
+	const gfx_stream_record_t *records[] = {&window_record, &begin_record, &high_record, &end_record};
+
+	test_assert(gfx_stream_pushv(NULL, records, 4) == GFX_ERROR_INVALID_ARGUMENT);
+	test_assert(gfx_stream_pushv(&stream, NULL, 0) == GFX_OK);
+	test_assert(gfx_stream_pushv(&stream, records, 4) == GFX_OK);
+	test_assert(gfx_stream_push(&reference, window_record.opcode, window_record.flags, &window, sizeof(window), title, 3) == GFX_OK);
+	test_assert(gfx_stream_push(&reference, begin_record.opcode, 0, &frame, sizeof(frame), NULL, 0) == GFX_OK);
+	test_assert(gfx_stream_push_unsafe(&reference, high_record.opcode, 0, &high, sizeof(high), NULL, 0) == GFX_OK);
+	test_assert(gfx_stream_push(&reference, end_record.opcode, 0, &frame, sizeof(frame), NULL, 0) == GFX_OK);
+	test_assert(stream.bytes.offset == reference.bytes.offset && memcmp(bytes, expected, stream.bytes.offset) == 0);
+	test_assert(stream.state == reference.state && stream.frame_window == reference.frame_window);
+
+	gfx_stream_reset(&stream);
+	stream.bytes.capacity = sizeof(window) + 4 + sizeof(frame);
+	test_assert(gfx_stream_pushv(&stream, records, 4) == GFX_ERROR_CAPACITY_EXCEEDED);
+	test_assert(stream.bytes.offset == stream.bytes.capacity && stream.state == GFX_STREAM_IN_FRAME);
+	test_assert(stream.frame_window == frame.window_id);
+	test_assert(gfx_stream_pushv(&stream, NULL, 0) == GFX_ERROR_CAPACITY_EXCEEDED);
+
+	gfx_stream_reset(&stream);
+	stream.bytes.capacity = sizeof(bytes);
+	const gfx_stream_record_t *invalid[] = {&begin_record, NULL, &end_record};
+	test_assert(gfx_stream_pushv(&stream, invalid, 3) == GFX_ERROR_INVALID_ARGUMENT);
+	test_assert(stream.bytes.offset == sizeof(frame) && stream.state == GFX_STREAM_IN_FRAME);
+	test_assert(stream.error == GFX_ERROR_INVALID_ARGUMENT);
+	gfx_stream_reset(&stream);
+	test_assert(gfx_stream_pushv(&stream, NULL, 1) == GFX_ERROR_INVALID_ARGUMENT);
+	test_assert(stream.bytes.offset == 0 && stream.error == GFX_ERROR_INVALID_ARGUMENT);
+
+	gfx_stream_reset(&stream);
+	const gfx_stream_record_t *bad_order[] = {&end_record, &begin_record};
+	test_assert(gfx_stream_pushv(&stream, bad_order, 2) == GFX_ERROR_INVALID_ORDER);
+	test_assert(stream.bytes.offset == 0 && stream.state == GFX_STREAM_OUTSIDE_FRAME);
+}
+
 void GfxValidator_test_push_transitions(void)
 {
 	const struct {

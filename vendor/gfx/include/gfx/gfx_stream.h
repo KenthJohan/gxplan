@@ -3,6 +3,7 @@
 
 #include "gfx_bytebuf.h"
 #include "gfx_commands.h"
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,6 +21,16 @@ typedef struct {
 	gfx_handle_t       frame_window;
 	gfx_result_t       error;
 } gfx_stream_t;
+
+typedef struct {
+	uint16_t    opcode;
+	uint16_t    flags;
+	const void *cmd;
+	uint32_t    cmd_size;
+	const void *extra;
+	uint32_t    extra_size;
+	bool        unsafe;
+} gfx_stream_record_t;
 
 /*
  * Initialize with caller-owned bytes and zero offset/state/error. Reset before
@@ -41,6 +52,14 @@ gfx_result_t gfx_stream_push(gfx_stream_t *stream, uint16_t opcode, uint16_t fla
  * appended destination. Validate the complete stream before execution.
  */
 gfx_result_t gfx_stream_push_unsafe(gfx_stream_t *stream, uint16_t opcode, uint16_t flags, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size);
+
+/*
+ * Push records in order using the corresponding validated or unsafe push.
+ * Stops at the first error, retaining previously appended records and the
+ * stream's first error. A zero count permits a NULL records array. The array
+ * and its descriptors must not overlap any appended destination.
+ */
+gfx_result_t gfx_stream_pushv(gfx_stream_t *stream, const gfx_stream_record_t *const *records, uint32_t count);
 
 #ifdef __cplusplus
 }

@@ -15,6 +15,7 @@ void GfxValidator_test_boundaries(void);
 void GfxValidator_test_bytebuf_append(void);
 void GfxValidator_test_stream_push(void);
 void GfxValidator_test_stream_push_unsafe(void);
+void GfxValidator_test_stream_pushv(void);
 void GfxValidator_test_push_transitions(void);
 void GfxValidator_test_push_failures_and_reset(void);
 void GfxValidator_test_push_payload_sizes(void);
@@ -62,6 +63,10 @@ bake_test_case GfxValidator_testcases[] = {
     {
         "test_stream_push_unsafe",
         GfxValidator_test_stream_push_unsafe
+    },
+    {
+        "test_stream_pushv",
+        GfxValidator_test_stream_pushv
     },
     {
         "test_push_transitions",
@@ -145,7 +150,7 @@ static bake_test_suite suites[] = {
         "GfxValidator",
         NULL,
         NULL,
-        12,
+        13,
         GfxValidator_testcases
     },
     {

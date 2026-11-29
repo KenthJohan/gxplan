@@ -16,6 +16,7 @@
                 "test_bytebuf_append",
                 "test_stream_push",
                 "test_stream_push_unsafe",
+                "test_stream_pushv",
                 "test_push_transitions",
                 "test_push_failures_and_reset",
                 "test_push_payload_sizes",

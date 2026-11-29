@@ -116,3 +116,31 @@ gfx_result_t gfx_stream_push(gfx_stream_t *stream, uint16_t opcode, uint16_t fla
 	stream->frame_window = next_window;
 	return GFX_OK;
 }
+
+gfx_result_t gfx_stream_pushv(gfx_stream_t *stream, const gfx_stream_record_t *const *records, uint32_t count)
+{
+	if (!stream) {
+		return GFX_ERROR_INVALID_ARGUMENT;
+	}
+	if (stream->error != GFX_OK) {
+		return stream->error;
+	}
+	if (!records && count) {
+		stream->error = GFX_ERROR_INVALID_ARGUMENT;
+		return stream->error;
+	}
+	for (uint32_t i = 0; i < count; i++) {
+		const gfx_stream_record_t *record = records[i];
+		if (!record) {
+			stream->error = GFX_ERROR_INVALID_ARGUMENT;
+			return stream->error;
+		}
+		gfx_result_t result = record->unsafe
+		    ? gfx_stream_push_unsafe(stream, record->opcode, record->flags, record->cmd, record->cmd_size, record->extra, record->extra_size)
+		    : gfx_stream_push(stream, record->opcode, record->flags, record->cmd, record->cmd_size, record->extra, record->extra_size);
+		if (result != GFX_OK) {
+			return result;
+		}
+	}
+	return GFX_OK;
+}
