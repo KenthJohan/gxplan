@@ -84,56 +84,7 @@ gfx_result_t gfx_tier1_transition(uint16_t opcode, uint16_t flags, const void *c
 	return GFX_OK;
 }
 
-void gfx_tier1_stream_reset(gfx_tier1_stream_t *stream)
-{
-	gfx_stream_reset(&stream->stream);
-	stream->pass = GFX_TIER1_NO_PASS;
-}
-
-gfx_result_t gfx_tier1_stream_push(gfx_tier1_stream_t *stream, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size)
-{
-	if (!stream)
-		return GFX_ERROR_INVALID_ARGUMENT;
-	gfx_stream_t *raw = &stream->stream;
-	if (raw->error != GFX_OK)
-		return raw->error;
-	if (!raw->bytes.buf || !cmd || cmd_size < sizeof(gfx_cmd_header_t) || (cmd_size & 3u) || (!extra && extra_size) || raw->bytes.offset > raw->bytes.capacity ||
-	    (raw->bytes.offset & 3u) || raw->state < GFX_STREAM_OUTSIDE_FRAME || raw->state > GFX_STREAM_IN_PASS || stream->pass < GFX_TIER1_NO_PASS ||
-	    stream->pass > GFX_TIER1_LOW_PASS || ((raw->state == GFX_STREAM_IN_PASS) != (stream->pass != GFX_TIER1_NO_PASS))) {
-		raw->error = GFX_ERROR_INVALID_ARGUMENT;
-		return raw->error;
-	}
-
-	gfx_cmd_header_t header;
-	memcpy(&header, cmd, sizeof(header));
-	uint32_t     fixed_size;
-	uint64_t     payload_size;
-	gfx_result_t code = gfx_tier1_layout(header.opcode, cmd, cmd_size, &fixed_size, &payload_size);
-	if (code == GFX_ERROR_INVALID_RECORD_SIZE)
-		code = GFX_ERROR_INVALID_COMMAND_SIZE;
-	if (code == GFX_OK && fixed_size != cmd_size)
-		code = GFX_ERROR_INVALID_COMMAND_SIZE;
-	if (code == GFX_OK && payload_size != extra_size)
-		code = GFX_ERROR_INVALID_PAYLOAD_SIZE;
-	gfx_stream_state_t state  = raw->state;
-	gfx_handle_t       window = raw->frame_window;
-	gfx_tier1_pass_t   pass   = stream->pass;
-	if (code == GFX_OK)
-		code = gfx_tier1_transition(header.opcode, header.flags, cmd, &state, &window, &pass);
-	if (code != GFX_OK) {
-		raw->error = code;
-		return code;
-	}
-	code = gfx_stream_push_unsafe(raw, cmd, cmd_size, extra, extra_size);
-	if (code == GFX_OK) {
-		raw->state        = state;
-		raw->frame_window = window;
-		stream->pass      = pass;
-	}
-	return code;
-}
-
-gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size)
+ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size)
 {
 	gfx_cmd_iter_t     iter   = gfx_cmd_iter(input, size);
 	gfx_cmd_view_t     cmd;

@@ -16,9 +16,9 @@ void GfxValidator_test_bytebuf_append(void);
 void GfxValidator_test_stream_push(void);
 void GfxValidator_test_stream_push_unsafe(void);
 void GfxValidator_test_stream_pushv(void);
-void GfxValidator_test_push_transitions(void);
-void GfxValidator_test_push_failures_and_reset(void);
-void GfxValidator_test_push_payload_sizes(void);
+void GfxValidator_test_command_append_errors(void);
+void GfxValidator_test_validation_transitions(void);
+void GfxValidator_test_deferred_payload_sizes(void);
 void GfxValidator_test_fixed_commands(void);
 void GfxValidator_test_payloads(void);
 void GfxValidator_test_order(void);
@@ -26,7 +26,7 @@ void GfxValidator_test_order(void);
 // Testsuite 'GfxTier1'
 void GfxTier1_test_lowering(void);
 void GfxTier1_test_mixed_passes(void);
-void GfxTier1_test_recording_errors(void);
+void GfxTier1_test_deferred_validation(void);
 void GfxTier1_test_validation_errors(void);
 void GfxTier1_test_capacity(void);
 void GfxTier1_test_execution_mapping(void);
@@ -80,16 +80,16 @@ bake_test_case GfxValidator_testcases[] = {
         GfxValidator_test_stream_pushv
     },
     {
-        "test_push_transitions",
-        GfxValidator_test_push_transitions
+        "test_command_append_errors",
+        GfxValidator_test_command_append_errors
     },
     {
-        "test_push_failures_and_reset",
-        GfxValidator_test_push_failures_and_reset
+        "test_validation_transitions",
+        GfxValidator_test_validation_transitions
     },
     {
-        "test_push_payload_sizes",
-        GfxValidator_test_push_payload_sizes
+        "test_deferred_payload_sizes",
+        GfxValidator_test_deferred_payload_sizes
     },
     {
         "test_fixed_commands",
@@ -115,8 +115,8 @@ bake_test_case GfxTier1_testcases[] = {
         GfxTier1_test_mixed_passes
     },
     {
-        "test_recording_errors",
-        GfxTier1_test_recording_errors
+        "test_deferred_validation",
+        GfxTier1_test_deferred_validation
     },
     {
         "test_validation_errors",

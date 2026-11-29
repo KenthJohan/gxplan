@@ -34,7 +34,7 @@ The implementation reserves two opcode ranges for the target architecture:
 **ADOPTED v1**
 
 Tier 1 input is a sequence of complete frames and optional setup operations.
-The checked Tier 1 recorder and validator enforce the following rules:
+The Tier 1 validator enforces the following rules before compilation:
 
 - `HL_PASS_BEGIN` specifies a nonzero color target and four finite clear-color
   components. It begins a pass in a frame and always clears and stores color.
@@ -77,8 +77,8 @@ record; end-of-stream failures have no originating record.
 **IMPLEMENTED**
 
 `gfx_tier1_compile` explicitly compiles mixed Tier 1 input to a pure Tier 2
-stream; `gfx_backend_sdlgpu_execute` remains Tier 2-only. The checked Tier 1 recorder
-and full validator share the input rules, while lowering is separate. Output
+stream; `gfx_backend_sdlgpu_execute` remains Tier 2-only. Command serialization
+does not validate the input rules; compilation validates them before lowering. Output
 records carry a source map for `gfx_backend_sdlgpu_execute_compiled`.
 
 **PROPOSAL**
@@ -230,8 +230,8 @@ prove that a field maps 1:1:
 - Low-level structural validation and backend support preflight happen before
   record execution. Unsupported Tier 2 opcodes are reported with their byte
   offset and opcode.
-- `gfx_tier1_compile` implements the narrow v1 compiler; `apps/demo3` uses its
-  checked recorder and compiler. There is no SDL + OpenGL backend.
+- `gfx_tier1_compile` implements the narrow v1 compiler; `apps/demo3` serializes
+  commands into a byte buffer and compiles them. There is no SDL + OpenGL backend.
 
 ### ADOPTED boundary contract
 

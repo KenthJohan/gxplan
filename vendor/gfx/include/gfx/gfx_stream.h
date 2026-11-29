@@ -5,35 +5,19 @@
 #include "gfx_commands.h"
 #include <stdbool.h>
 
-/** @file Stream recording, record descriptors, and stream execution state. */
+/** @file Command serialization and stream iteration. */
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/** Frame lifecycle state maintained while recording. */
-typedef enum {
-	GFX_STREAM_OUTSIDE_FRAME = 0, ///< No frame is active.
-	GFX_STREAM_IN_FRAME, ///< A frame is active but no pass is active.
-	GFX_STREAM_IN_PASS ///< A frame and pass are active.
-} gfx_stream_state_t;
-
-/** Mutable recorder state and caller-owned output buffer. */
-typedef struct {
-	gfx_bytebuf_t      bytes; ///< Serialized command bytes.
-	gfx_stream_state_t state; ///< Current frame/pass state.
-	gfx_handle_t       frame_window; ///< Window for the active frame.
-	gfx_result_t       error; ///< First retained recording error.
-} gfx_stream_t;
-
-/** Descriptor for one record in a push-vector operation. */
+/** Descriptor for one command in a vector append operation. */
 typedef struct {
 	const void *cmd; ///< Fixed command, including its opcode and flags header.
 	uint32_t    cmd_size; ///< Size of fixed command payload.
 	const void *extra; ///< Optional variable payload.
 	uint32_t    extra_size; ///< Size of variable payload.
-	bool        unsafe; ///< Append without validated layout or ordering.
-} gfx_stream_record_t;
+} gfx_cmd_record_t;
 
 /** View of one possibly unaligned serialized command. */
 typedef struct {
@@ -58,43 +42,31 @@ gfx_cmd_iter_t gfx_cmd_iter(const void *bytes, uint32_t size);
  */
 bool gfx_cmd_next(gfx_cmd_iter_t *iter, gfx_cmd_view_t *cmd);
 
-/** Initialize a stream recorder with caller-owned byte storage.
- * @param stream Stream to reset.
- * @note Assign bytes.buf and bytes.capacity before use. Reset before reuse.
- */
-void gfx_stream_reset(gfx_stream_t *stream);
-
-/** Append and validate one command record.
- * @param stream Stream recorder.
- * @param cmd Fixed command including the opcode and flags header. The recorder computes byte_size.
+/** Append one framed command record without validating its semantics.
+ * @param buffer Caller-owned output buffer.
+ * @param cmd Fixed command including the opcode and flags header. The serializer computes byte_size.
  * @param cmd_size Size of the fixed payload.
  * @param extra Optional variable payload.
  * @param extra_size Size of the variable payload.
- * @return GFX_OK on success, or the first retained recording error.
- * @note A failed push changes neither bytes nor stream state.
+ * @return GFX_OK on success, or an append error.
+ * @note A failed append leaves bytes and offset unchanged. Check every return
+ *       value: a valid prefix does not indicate that all commands were appended.
+ *       Source storage must not overlap the destination or buffer metadata.
+ *       Validate the completed stream before compilation or execution.
+ *       Callers must supply the payload length specified by the command:
+ *       missing bytes can be indistinguishable from zero padding.
  */
-gfx_result_t gfx_stream_push(gfx_stream_t *stream, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size);
+gfx_result_t gfx_cmd_append(gfx_bytebuf_t *buffer, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size);
 
-/** Append one record without opcode, layout, payload, or ordering validation.
- * @param stream Stream recorder.
- * @param cmd Fixed command including the opcode and flags header. The recorder computes byte_size.
- * @param cmd_size Size of the fixed payload.
- * @param extra Optional variable payload.
- * @param extra_size Size of the variable payload.
- * @return GFX_OK on success, or a buffer/recording error.
- * @note Source storage must not overlap the destination. Validate before execution.
- */
-gfx_result_t gfx_stream_push_unsafe(gfx_stream_t *stream, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size);
-
-/** Push a vector of records in order using their selected push mode.
- * @param stream Stream recorder.
+/** Append a vector of records in order.
+ * @param buffer Caller-owned output buffer.
  * @param records Array of record descriptors.
  * @param count Number of descriptors; may be zero with a NULL records array.
- * @return GFX_OK on success, or the first retained recording error.
+ * @return GFX_OK on success, or the first append error.
  * @note Stops at the first error while retaining previously appended records.
  *       The array and descriptors must not overlap appended destinations.
  */
-gfx_result_t gfx_stream_pushv(gfx_stream_t *stream, const gfx_stream_record_t *const *records, uint32_t count);
+gfx_result_t gfx_cmd_appendv(gfx_bytebuf_t *buffer, const gfx_cmd_record_t *const *records, uint32_t count);
 
 #ifdef __cplusplus
 }

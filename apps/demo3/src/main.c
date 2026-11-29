@@ -43,21 +43,22 @@ static void print_stream(const char *title, const uint8_t *bytes, uint32_t size)
 	}
 }
 
-static gfx_result_t record_frame(gfx_tier1_stream_t *stream)
+static gfx_result_t record_frame(gfx_bytebuf_t *stream)
 {
+	gfx_result_t append_result;
 	cmd_frame_t         frame  = {.header = {.opcode = GFX_OP_LL_FRAME_BEGIN}, .window_id = 1};
 	cmd_frame_t         frame_end = {.header = {.opcode = GFX_OP_LL_FRAME_END}, .window_id = 1};
 	gfx_hl_pass_begin_t pass   = {.header = {.opcode = GFX_OP_HL_PASS_BEGIN}, .color_target = 2, .clear_rgba = {0.08f, 0.1f, 0.15f, 1.0f}};
 	gfx_hl_draw_t       first  = {.header = {.opcode = GFX_OP_HL_DRAW}, .pipeline_id = 10, .vertex_buffer_id = 20, .vertex_count = 3};
 	gfx_hl_draw_t       second = {.header = {.opcode = GFX_OP_HL_DRAW}, .pipeline_id = 11, .vertex_buffer_id = 21, .vertex_count = 6};
 	gfx_cmd_header_t    end    = {.opcode = GFX_OP_HL_PASS_END};
-	if (gfx_tier1_stream_push(stream, &frame, sizeof(frame), NULL, 0) != GFX_OK ||
-	    gfx_tier1_stream_push(stream, &pass, sizeof(pass), NULL, 0) != GFX_OK ||
-	    gfx_tier1_stream_push(stream, &first, sizeof(first), NULL, 0) != GFX_OK ||
-	    gfx_tier1_stream_push(stream, &second, sizeof(second), NULL, 0) != GFX_OK ||
-	    gfx_tier1_stream_push(stream, &end, sizeof(end), NULL, 0) != GFX_OK ||
-	    gfx_tier1_stream_push(stream, &frame_end, sizeof(frame_end), NULL, 0) != GFX_OK)
-		return stream->stream.error;
+	if ((append_result = gfx_cmd_append(stream, &frame, sizeof(frame), NULL, 0)) != GFX_OK ||
+	    (append_result = gfx_cmd_append(stream, &pass, sizeof(pass), NULL, 0)) != GFX_OK ||
+	    (append_result = gfx_cmd_append(stream, &first, sizeof(first), NULL, 0)) != GFX_OK ||
+	    (append_result = gfx_cmd_append(stream, &second, sizeof(second), NULL, 0)) != GFX_OK ||
+	    (append_result = gfx_cmd_append(stream, &end, sizeof(end), NULL, 0)) != GFX_OK ||
+	    (append_result = gfx_cmd_append(stream, &frame_end, sizeof(frame_end), NULL, 0)) != GFX_OK)
+		return append_result;
 	return GFX_OK;
 }
 
@@ -65,8 +66,8 @@ int main(void)
 {
 	uint8_t                input_bytes[1024];
 	uint8_t                output_bytes[1024];
-	gfx_tier1_stream_t     input  = {.stream = {.bytes = {.buf = input_bytes, .capacity = sizeof(input_bytes)}}};
-	gfx_stream_t           output = {.bytes = {.buf = output_bytes, .capacity = sizeof(output_bytes)}};
+	gfx_bytebuf_t     input  = {.buf = input_bytes, .capacity = sizeof(input_bytes)};
+	gfx_bytebuf_t           output = {.buf = output_bytes, .capacity = sizeof(output_bytes)};
 	gfx_source_map_entry_t map[32];
 	gfx_compiled_stream_t  compiled;
 
@@ -75,12 +76,12 @@ int main(void)
 		fprintf(stderr, "recording failed: %d\n", recorded);
 		return 1;
 	}
-	gfx_validation_result_t result = gfx_tier1_compile(input.stream.bytes.buf, input.stream.bytes.offset, &output, map, 32, &compiled);
+	gfx_validation_result_t result = gfx_tier1_compile(input.buf, input.offset, &output, map, 32, &compiled);
 	if (result.code != GFX_OK) {
 		fprintf(stderr, "compile failed: code=%d input_offset=%" PRIu32 " opcode=0x%02x\n", result.code, result.offset, result.opcode);
 		return 1;
 	}
-	print_stream("Recorded Tier 1 input:", input.stream.bytes.buf, input.stream.bytes.offset);
+	print_stream("Recorded Tier 1 input:", input.buf, input.offset);
 	print_stream("Compiled Tier 2 output (validated; not executed):", compiled.bytes, compiled.size);
 	puts("Source map:");
 	for (uint32_t i = 0; i < compiled.map_count; i++)

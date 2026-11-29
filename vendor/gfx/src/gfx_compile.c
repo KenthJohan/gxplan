@@ -35,12 +35,12 @@ static uint64_t compiled_seal(const gfx_compiled_stream_t *compiled)
 	return hash;
 }
 
-static gfx_result_t emit(gfx_stream_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, uint32_t *map_count, uint32_t input_offset, uint16_t input_opcode, const void *record, uint32_t size)
+static gfx_result_t emit(gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, uint32_t *map_count, uint32_t input_offset, uint16_t input_opcode, const void *record, uint32_t size)
 {
 	if (*map_count == map_capacity)
 		return GFX_ERROR_CAPACITY_EXCEEDED;
-	uint32_t     output_offset = output->bytes.offset;
-	gfx_result_t code          = gfx_stream_push_unsafe(output, record, size, NULL, 0);
+	uint32_t     output_offset = output->offset;
+	gfx_result_t code          = gfx_cmd_append(output, record, size, NULL, 0);
 	if (code != GFX_OK)
 		return code;
 	map[*map_count] = (gfx_source_map_entry_t){output_offset, input_offset, input_opcode};
@@ -49,15 +49,15 @@ static gfx_result_t emit(gfx_stream_t *output, gfx_source_map_entry_t *map, uint
 }
 
 gfx_validation_result_t gfx_tier1_compile(
-const void *input, uint32_t size, gfx_stream_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, gfx_compiled_stream_t *compiled)
+const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, gfx_compiled_stream_t *compiled)
 {
 	if (compiled)
 		memset(compiled, 0, sizeof(*compiled));
 	if (output)
-		gfx_stream_reset(output);
+		output->offset = 0;
 	if (!output || !compiled)
 		return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
-	if (!output->bytes.buf || (!map && map_capacity))
+	if (!output->buf || (!map && map_capacity))
 		return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
 	gfx_validation_result_t validation = gfx_tier1_validate(input, size);
 	if (validation.code != GFX_OK)
@@ -107,16 +107,16 @@ const void *input, uint32_t size, gfx_stream_t *output, gfx_source_map_entry_t *
 			break;
 		}
 		if (code != GFX_OK) {
-			gfx_stream_reset(output);
+			output->offset = 0;
 			return compile_result(code, offset, header.opcode);
 		}
 	}
-	validation = gfx_validate_stream(output->bytes.buf, output->bytes.offset);
+	validation = gfx_validate_stream(output->buf, output->offset);
 	if (validation.code != GFX_OK) {
-		gfx_stream_reset(output);
+		output->offset = 0;
 		return compile_result(validation.code, size, UINT16_MAX);
 	}
-	*compiled      = (gfx_compiled_stream_t){output->bytes.buf, output->bytes.offset, map, count, size, 0};
+	*compiled      = (gfx_compiled_stream_t){output->buf, output->offset, map, count, size, 0};
 	compiled->seal = compiled_seal(compiled);
 	return compile_result(GFX_OK, size, UINT16_MAX);
 }

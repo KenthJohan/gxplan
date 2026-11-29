@@ -5,7 +5,7 @@
 #include "gfx_stream.h"
 
 /** @file
- *  Tier 1 high-level command types, recording, validation, compilation, and
+ *  Tier 1 high-level command types, validation, compilation, and
  *  compiled execution helpers.
  */
 
@@ -36,19 +36,6 @@ typedef struct {
 	uint32_t         vertex_count;     ///< Positive number of vertices to draw.
 } gfx_hl_draw_t;
 
-/** Active pass kind used by the Tier 1 recorder. */
-typedef enum {
-	GFX_TIER1_NO_PASS = 0, ///< No pass is active.
-	GFX_TIER1_HIGH_PASS,   ///< A high-level pass is active.
-	GFX_TIER1_LOW_PASS     ///< A low-level pass is active.
-} gfx_tier1_pass_t;
-
-/** Recorder state for a Tier 1 stream. */
-typedef struct {
-	gfx_stream_t     stream; ///< Underlying serialized stream buffer and state.
-	gfx_tier1_pass_t pass;   ///< State of the currently open pass.
-} gfx_tier1_stream_t;
-
 /** Mapping from one compiled output record to its originating Tier 1 record. */
 typedef struct {
 	uint32_t output_offset; ///< Byte offset of the compiled record in the output stream.
@@ -77,34 +64,6 @@ typedef struct {
 	uint16_t               input_opcode; ///< Originating input opcode, or UINT16_MAX when none exists.
 } gfx_compiled_execution_result_t;
 
-/** Reset a Tier 1 recorder and its pass state.
- *
- * Initialize the stream by zero-initializing it and assigning
- * stream->stream.bytes.buf and stream->stream.bytes.capacity before use.
- * Reusing a stream after reset discards its previously recorded bytes.
- *
- * @param stream Recorder to reset.
- */
-void gfx_tier1_stream_reset(gfx_tier1_stream_t *stream);
-
-/** Append and validate one Tier 1 command record.
- *
- * Source command and payload storage must not overlap the destination or
- * metadata. Each push is atomic and retains the first stream error. Complete
- * stream validation is still required before compilation. Records are
- * four-byte padded and may be unaligned. Window and resource operations are
- * restricted to outside frames. High-level flags must be zero; low-level flags
- * pass through.
- *
- * @param stream Recorder receiving the record.
- * @param cmd Fixed command including the opcode and flags header. High-level flags must be zero.
- *            The recorder computes byte_size.
- * @param cmd_size Size of the fixed command payload in bytes.
- * @param extra Optional variable payload; may be NULL when extra_size is zero.
- * @param extra_size Size of the variable payload in bytes.
- * @return GFX_OK on success, or the first retained validation/recording error.
- */
-gfx_result_t gfx_tier1_stream_push(gfx_tier1_stream_t *stream, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size);
 /** Validate a complete Tier 1 stream.
  *
  * @param input Tier 1 stream bytes.
@@ -117,8 +76,8 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size);
  *
  * Input, output bytes, map, and their metadata must not overlap. Input must
  * remain unchanged until compilation returns. Output and map must remain
- * unchanged until execution and error handling complete. Memory is valid only
- * when its capacity is zero. Compilation resets output before use. On failure,
+ * unchanged until execution and error handling complete. Output storage must
+ * be non-NULL. Compilation resets output before use. On failure,
  * any supplied output is logically empty and any supplied compiled descriptor
  * is zeroed. Map backing bytes are unspecified on failure. No backend calls
  * are made. End-of-input errors use input size and UINT16_MAX.
@@ -131,7 +90,7 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size);
  * @param compiled Output descriptor for the compiled stream.
  * @return GFX_OK on success, or the first validation or compilation error.
  */
-gfx_validation_result_t gfx_tier1_compile(const void *input, uint32_t size, gfx_stream_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, gfx_compiled_stream_t *compiled);
+gfx_validation_result_t gfx_tier1_compile(const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, gfx_compiled_stream_t *compiled);
 
 /** Validate a compiled descriptor, its stream, source map, and seal.
  *

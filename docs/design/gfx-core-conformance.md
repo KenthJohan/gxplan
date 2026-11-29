@@ -44,15 +44,18 @@ While an API call is using external input, output, payload, or compiled-stream s
 
 A conformance implementation SHOULD detect overlap and invalid capacity, but MUST NOT depend on unspecified behavior when overlap rules are violated.
 
-A recorder MAY retain a first error after a failed push. If it does, subsequent pushes MUST fail with that retained error until the recorder is reset.
-
-A failed single-record push MUST change neither stream bytes nor stream lifecycle state. A multi-record push MUST stop at the first failure and retain any earlier successfully appended records.
+A failed single-record append MUST change neither stream bytes nor the buffer offset. A multi-record append MUST stop at the first failure and retain any earlier successfully appended records. Callers MUST check append results and MUST NOT submit a stream after an append failure: an incomplete prefix can itself be valid.
 
 The fixed command's header supplies the opcode and flags for recording and
-validation. The recorder computes the serialized byte size from the fixed
+validation. The serializer computes the serialized byte size from the fixed
 command and padded variable payload; the input header's byte size is ignored.
 
-Resetting a recorder MUST discard its previous bytes and reset its frame/pass state.
+Serialization does not check command layout or lifecycle ordering. Validation
+of the completed stream MUST precede compilation or execution. Setting the
+buffer offset to zero logically discards its previous records.
+Callers MUST supply exactly the payload length declared by each command.
+Validation compares padded record sizes and cannot distinguish missing payload
+bytes from zero padding when the resulting padded size is unchanged.
 
 Compilation MUST reset the supplied output before use and MUST publish an output, source map, and descriptor only on success. On failure:
 
@@ -363,7 +366,7 @@ The result offset and opcode MUST describe the operation or validation failure, 
 
 ## 15. Threading and reentrancy
 
-Unless documented by a backend or application, concurrent use of the same recorder or backend MUST be treated as undefined.
+Unless documented by a backend or application, concurrent use of the same output buffer or backend MUST be treated as undefined.
 
 An API call's external stream and destination storage MUST remain caller-owned for the duration of that call. Input storage MUST remain immutable; destination storage MAY be modified by the operation as specified by its API contract, but MUST NOT be modified concurrently by the caller.
 
@@ -464,7 +467,7 @@ A conforming implementation MUST provide automated tests for at least:
 - frame begin/end mismatch and incomplete lifecycle states;
 - pass begin/end mismatch and pass nesting;
 - resource and state commands in invalid lifecycle positions;
-- failed recording atomicity and retained recorder errors;
+- failed record append atomicity and explicit error propagation;
 - capacity overflow and reset behavior;
 - complete backend support preflight;
 - first runtime failure and end-stream failure locations;

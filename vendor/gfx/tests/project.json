@@ -17,9 +17,9 @@
                 "test_stream_push",
                 "test_stream_push_unsafe",
                 "test_stream_pushv",
-                "test_push_transitions",
-                "test_push_failures_and_reset",
-                "test_push_payload_sizes",
+                "test_command_append_errors",
+                "test_validation_transitions",
+                "test_deferred_payload_sizes",
                 "test_fixed_commands",
                 "test_payloads",
                 "test_order"
@@ -29,7 +29,7 @@
             "testcases": [
                 "test_lowering",
                 "test_mixed_passes",
-                "test_recording_errors",
+                "test_deferred_validation",
                 "test_validation_errors",
                 "test_capacity",
                 "test_execution_mapping"

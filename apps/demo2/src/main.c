@@ -84,13 +84,13 @@ enum {
 };
 
 #define RECORD_LL(command) \
-	&(const gfx_stream_record_t) { .cmd = &(command), .cmd_size = sizeof(command) }
+	&(const gfx_cmd_record_t) { .cmd = &(command), .cmd_size = sizeof(command) }
 #define RECORD_HL(command) \
-	&(const gfx_stream_record_t) { .cmd = &(command), .cmd_size = sizeof(command), .unsafe = true }
+	&(const gfx_cmd_record_t) { .cmd = &(command), .cmd_size = sizeof(command) }
 #define RECORD_HL_PAYLOAD(command, payload) \
-	&(const gfx_stream_record_t) { .cmd = &(command), .cmd_size = sizeof(command), .extra = (payload), .extra_size = sizeof(payload), .unsafe = true }
+	&(const gfx_cmd_record_t) { .cmd = &(command), .cmd_size = sizeof(command), .extra = (payload), .extra_size = sizeof(payload) }
 
-static gfx_result_t record_frame(gfx_stream_t *stream)
+static gfx_result_t record_frame(gfx_bytebuf_t *stream)
 {
 	cmd_frame_t             frame         = {.window_id = WINDOW_ID};
 	demo_pass_t             pass          = {.pass_id = MAIN_PASS_ID, .pass_order = 0, .color_tex_id = SWAPCHAIN_ID, .clear_rgba = {0.08f, 0.1f, 0.15f, 1.0f}};
@@ -148,7 +148,7 @@ static gfx_result_t record_frame(gfx_stream_t *stream)
 	red_data.header.opcode = blue_data.header.opcode = DEMO_OP_HL_DATA_DEFINE;
 	opaque_draw.header.opcode = near_draw.header.opcode = far_draw.header.opcode = ordered_draw.header.opcode = DEMO_OP_HL_DRAW_PACKET;
 
-	const gfx_stream_record_t *records[] = {
+	const gfx_cmd_record_t *records[] = {
 	RECORD_HL_PAYLOAD(color_layout, color_attrs),
 	RECORD_HL(opaque_pipeline),
 	RECORD_HL(transparent_pipeline),
@@ -162,12 +162,12 @@ static gfx_result_t record_frame(gfx_stream_t *stream)
 	RECORD_HL(ordered_draw),
 	RECORD_LL(frame_end),
 	};
-	return gfx_stream_pushv(stream, records, sizeof(records) / sizeof(records[0]));
+	return gfx_cmd_appendv(stream, records, sizeof(records) / sizeof(records[0]));
 }
 
-static int print_stream(const gfx_stream_t *stream)
+static int print_stream(const gfx_bytebuf_t *stream)
 {
-	gfx_cmd_iter_t iter = gfx_cmd_iter(stream->bytes.buf, stream->bytes.offset);
+	gfx_cmd_iter_t iter = gfx_cmd_iter(stream->buf, stream->offset);
 	gfx_cmd_view_t cmd;
 	while (gfx_cmd_next(&iter, &cmd)) {
 		uint32_t         offset = cmd.offset;
@@ -175,19 +175,19 @@ static int print_stream(const gfx_stream_t *stream)
 		switch (header.opcode) {
 		case DEMO_OP_HL_CREATE_VERTEX_LAYOUT: {
 			demo_vertex_layout_t layout;
-			memcpy(&layout, stream->bytes.buf + offset, sizeof(layout));
+			memcpy(&layout, stream->buf + offset, sizeof(layout));
 			printf("%04" PRIu32 "  HL_CREATE_VERTEX_LAYOUT layout=%" PRIu32 " stride=%" PRIu32 " attributes=%" PRIu32 "\n", offset, layout.layout_id, layout.stride,
 			layout.attr_count);
 			for (uint32_t i = 0; i < layout.attr_count; i++) {
 				gfx_vertex_attr_t attr;
-				memcpy(&attr, stream->bytes.buf + offset + sizeof(layout) + i * sizeof(attr), sizeof(attr));
+				memcpy(&attr, stream->buf + offset + sizeof(layout) + i * sizeof(attr), sizeof(attr));
 				printf("      attribute location=%u format=%u offset=%u\n", attr.location, attr.format, attr.offset);
 			}
 			break;
 		}
 		case DEMO_OP_HL_PIPELINE_CREATE: {
 			demo_pipeline_t pipeline;
-			memcpy(&pipeline, stream->bytes.buf + offset, sizeof(pipeline));
+			memcpy(&pipeline, stream->buf + offset, sizeof(pipeline));
 			printf("%04" PRIu32 "  HL_PIPELINE_CREATE pipeline=%" PRIu32 " layout=%" PRIu32 " vs=%" PRIu32 " fs=%" PRIu32 " window=%" PRIu32
 			       " topology=%u cull=%u depth=%u blend=%u\n",
 			offset, pipeline.pipeline_id, pipeline.layout_id, pipeline.vs_id, pipeline.fs_id, pipeline.target_window_id, pipeline.topology, pipeline.cull_mode,
@@ -197,13 +197,13 @@ static int print_stream(const gfx_stream_t *stream)
 		case GFX_OP_LL_FRAME_BEGIN:
 		case GFX_OP_LL_FRAME_END: {
 			cmd_frame_t frame;
-			memcpy(&frame, stream->bytes.buf + offset, sizeof(frame));
+			memcpy(&frame, stream->buf + offset, sizeof(frame));
 			printf("%04" PRIu32 "  %s window=%" PRIu32 "\n", offset, header.opcode == GFX_OP_LL_FRAME_BEGIN ? "FRAME_BEGIN" : "FRAME_END", frame.window_id);
 			break;
 		}
 		case DEMO_OP_HL_PASS_DEFINE: {
 			demo_pass_t pass;
-			memcpy(&pass, stream->bytes.buf + offset, sizeof(pass));
+			memcpy(&pass, stream->buf + offset, sizeof(pass));
 			printf("%04" PRIu32 "  HL_PASS_DEFINE pass=%" PRIu32 " order=%" PRIu32 " target=%" PRIu32 " clear=(%.2f, %.2f, %.2f, %.2f)\n", offset, pass.pass_id, pass.pass_order,
 			pass.color_tex_id, pass.clear_rgba[0], pass.clear_rgba[1], pass.clear_rgba[2], pass.clear_rgba[3]);
 			break;
@@ -211,8 +211,8 @@ static int print_stream(const gfx_stream_t *stream)
 		case DEMO_OP_HL_DATA_DEFINE: {
 			demo_data_t data;
 			vertex_t    first_vertex;
-			memcpy(&data, stream->bytes.buf + offset, sizeof(data));
-			memcpy(&first_vertex, stream->bytes.buf + offset + sizeof(data), sizeof(first_vertex));
+			memcpy(&data, stream->buf + offset, sizeof(data));
+			memcpy(&first_vertex, stream->buf + offset + sizeof(data), sizeof(first_vertex));
 			printf("%04" PRIu32 "  HL_DATA_DEFINE data=%" PRIu32 " layout=%" PRIu32 " elements=%" PRIu32 " bytes=%" PRIu32 " first_color=(%.1f, %.1f, %.1f)\n", offset,
 			data.data_id, data.layout_id, data.element_count, data.data_size, first_vertex.color[0], first_vertex.color[1], first_vertex.color[2]);
 			break;
@@ -220,7 +220,7 @@ static int print_stream(const gfx_stream_t *stream)
 		case DEMO_OP_HL_DRAW_PACKET: {
 			demo_draw_t draw;
 			const char *category;
-			memcpy(&draw, stream->bytes.buf + offset, sizeof(draw));
+			memcpy(&draw, stream->buf + offset, sizeof(draw));
 			switch (draw.category) {
 			case DEMO_DRAW_ORDERED:
 				category = "ordered";
@@ -257,7 +257,7 @@ static int print_stream(const gfx_stream_t *stream)
 int main(void)
 {
 	uint8_t      bytes[1024];
-	gfx_stream_t stream = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_bytebuf_t stream = {.buf = bytes, .capacity = sizeof(bytes)};
 	gfx_result_t result = record_frame(&stream);
 	if (result != GFX_OK) {
 		fprintf(stderr, "recording failed: %d\n", result);
@@ -268,7 +268,7 @@ int main(void)
 	if (print_stream(&stream))
 		return 1;
 
-	gfx_validation_result_t validation = gfx_validate_stream(stream.bytes.buf, stream.bytes.offset);
+	gfx_validation_result_t validation = gfx_validate_stream(stream.buf, stream.offset);
 	if (validation.code != GFX_ERROR_UNSUPPORTED_OPCODE || validation.opcode != DEMO_OP_HL_CREATE_VERTEX_LAYOUT || validation.offset != 0) {
 		fprintf(stderr, "unexpected validation result: code=%d offset=%" PRIu32 " opcode=%u\n", validation.code, validation.offset, validation.opcode);
 		return 1;
