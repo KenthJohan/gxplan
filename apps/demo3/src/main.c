@@ -47,11 +47,11 @@ static void print_stream(const char *title, const uint8_t *bytes, uint32_t size)
 
 static gfx_result_t record_frame(gfx_tier1_stream_t *stream)
 {
-	cmd_frame_t         frame  = { .window_id = 1 };
-	gfx_hl_pass_begin_t pass   = { .color_target = 2, .clear_rgba = { 0.08f, 0.1f, 0.15f, 1.0f } };
-	gfx_hl_draw_t       first  = { .pipeline_id = 10, .vertex_buffer_id = 20, .vertex_count = 3 };
-	gfx_hl_draw_t       second = { .pipeline_id = 11, .vertex_buffer_id = 21, .vertex_count = 6 };
-	gfx_cmd_header_t    end    = { 0 };
+	cmd_frame_t         frame  = {.window_id = 1};
+	gfx_hl_pass_begin_t pass   = {.color_target = 2, .clear_rgba = {0.08f, 0.1f, 0.15f, 1.0f}};
+	gfx_hl_draw_t       first  = {.pipeline_id = 10, .vertex_buffer_id = 20, .vertex_count = 3};
+	gfx_hl_draw_t       second = {.pipeline_id = 11, .vertex_buffer_id = 21, .vertex_count = 6};
+	gfx_cmd_header_t    end    = {0};
 	if (PUSH(stream, GFX_OP_LL_FRAME_BEGIN, frame) != GFX_OK || PUSH(stream, GFX_OP_HL_PASS_BEGIN, pass) != GFX_OK || PUSH(stream, GFX_OP_HL_DRAW, first) != GFX_OK ||
 	    PUSH(stream, GFX_OP_HL_DRAW, second) != GFX_OK || PUSH(stream, GFX_OP_HL_PASS_END, end) != GFX_OK || PUSH(stream, GFX_OP_LL_FRAME_END, frame) != GFX_OK)
 		return stream->stream.error;
@@ -62,8 +62,8 @@ int main(void)
 {
 	uint8_t                input_bytes[1024];
 	uint8_t                output_bytes[1024];
-	gfx_tier1_stream_t     input  = { .stream = { .bytes = { .buf = input_bytes, .capacity = sizeof(input_bytes) } } };
-	gfx_stream_t           output = { .bytes = { .buf = output_bytes, .capacity = sizeof(output_bytes) } };
+	gfx_tier1_stream_t     input  = {.stream = {.bytes = {.buf = input_bytes, .capacity = sizeof(input_bytes)}}};
+	gfx_stream_t           output = {.bytes = {.buf = output_bytes, .capacity = sizeof(output_bytes)}};
 	gfx_source_map_entry_t map[32];
 	gfx_compiled_stream_t  compiled;
 
