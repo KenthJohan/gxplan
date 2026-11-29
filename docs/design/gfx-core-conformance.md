@@ -1,0 +1,438 @@
+# gfx Core Conformance Specification
+
+- **Status:** Normative core for the current v1 implementation
+- **Scope:** Portable Tier 1 and Tier 2 command semantics, validation, lowering, execution, memory, and backend conformance
+- **Companion:** [`opcode-layers.md`](./opcode-layers.md) contains implementation status and deferred design proposals
+
+## 1. Specification rules
+
+The keywords **MUST**, **MUST NOT**, **REQUIRED**, **SHOULD**, **SHOULD NOT**, **MAY**, and **OPTIONAL** are to be interpreted as requirements on conforming implementations.
+
+This document is the source of truth for gfx's portable core behavior. C header comments, implementation code, backends, and tests MUST agree with this specification.
+
+Implementation-specific capabilities, limits, resource behavior, and GPU completion guarantees MUST be documented separately from this core specification.
+
+## 2. Conformance profiles
+
+A gfx implementation MUST identify at least one of these profiles:
+
+- **Tier 2 conformance**: validates and executes Tier 2 streams.
+- **Tier 1 conformance**: implements Tier 1 recording, validation, lowering, compiled-stream execution, and source mapping.
+- **Backend conformance**: implements `gfx_backend_ops_t` and the execution contract for a supported subset of Tier 2 opcodes.
+
+Tier 1 conformance includes Tier 2 conformance for the generated Tier 2 stream.
+
+An implementation MUST NOT claim support for an opcode unless it satisfies the structural, ordering, resource, and runtime rules in this specification and in any applicable backend profile.
+
+## 3. Terms
+
+- **Record**: one aligned command plus its optional variable payload.
+- **Stream**: one or more serialized records with no unrecorded gaps.
+- **Tier 2**: executable low-level command stream.
+- **Tier 1**: validated high-level input that lowers into a Tier 2 stream.
+- **Frame**: a complete submission interval for one window.
+- **Pass**: a complete interval between pass begin and pass end.
+- **Handle**: an implementation-defined opaque resource identity. Zero MUST be reserved and MUST NOT identify a resource.
+- **External storage**: caller-owned memory referenced by a stream or descriptor.
+- **Compiled stream**: an immutable Tier 2 view produced from Tier 1 input.
+
+## 4. Memory and caller ownership
+
+A gfx stream implementation MUST use caller-owned storage for recording unless explicitly stated otherwise.
+
+While an API call is using external input, output, payload, or compiled-stream storage, the caller MUST NOT mutate or overlap storage in conflict with the call's contract.
+
+A conformance implementation SHOULD detect overlap and invalid capacity, but MUST NOT depend on unspecified behavior when overlap rules are violated.
+
+A recorder MAY retain a first error after a failed push. Subsequent pushes MUST fail with that retained error until the recorder is reset.
+
+A failed push MUST change neither stream bytes nor stream lifecycle state.
+
+Resetting a recorder MUST discard its previous bytes and reset its frame/pass state.
+
+Compilation MUST reset the supplied output before use and MUST publish an output, source map, and descriptor only on success. On failure:
+
+- the output stream MUST be logically empty;
+- the compiled descriptor MUST be zeroed; and
+- source-map backing contents are unspecified.
+
+For a successful compiled stream, the output bytes and source map MUST remain unchanged while the compiled view is executed or used for error mapping.
+
+A backend-owned diagnostic message MUST remain valid until the next operation on that backend, unless an implementation defines a longer lifetime.
+
+## 5. Handles and resources
+
+A handle MUST NOT be interpreted as a pointer or native GPU object by portable caller code.
+
+Zero MUST NOT identify a resource. A backend MUST reject zero and out-of-range handles as `GFX_ERROR_INVALID_HANDLE` when the resource is required.
+
+Windows, textures, buffers, shaders, and pipelines MAY use independent numeric namespaces. A handle value from one namespace MUST NOT be implicitly reused as a handle for another resource type.
+
+A handle MUST refer to a resource existing in the backend before the command that uses it executes.
+
+Creating a resource with an occupied handle MUST fail with `GFX_ERROR_INVALID_HANDLE`.
+
+Destroying a non-existing resource or invalid handle MUST fail with `GFX_ERROR_INVALID_HANDLE`.
+
+After successful destruction, the handle MUST be considered invalid. Reusing the numeric value for a newly created resource is permitted only if the public handle remains the same identity contract; a stale handle to the destroyed object MUST NOT acquire identity of the new object.
+
+The core specification does not define generational internals. A backend SHOULD expose generation-safe behavior so stale external references remain distinguishable from newly created resources.
+
+Resource existence and compatibility MUST NOT be checked by structural stream validation. They are runtime preflight or execution checks.
+
+## 6. Record encoding
+
+The current in-process format is a C record protocol. It is NOT a stable binary or wire format.
+
+Every record MUST start with `gfx_cmd_header_t`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `opcode` | `uint16_t` | Command opcode |
+| `flags` | `uint16_t` | Opcode-specific flags |
+| `byte_size` | `uint32_t` | Total record size, including fixed payload and padding |
+
+A record MUST be four-byte aligned and padded to a four-byte boundary.
+
+For a known fixed layout, `byte_size` MUST equal:
+
+```text
+ALIGN4(fixed_size + variable_payload_size)
+fixed_size + variable_payload_size <= UINT32_MAX
+```
+
+The fixed command size MUST equal the known layout size. Variable payload size MUST equal the layout-derived payload size. Padding bytes have no defined value.
+
+A record with an unrecognized opcode MUST fail structural validation with `GFX_ERROR_UNKNOWN_OPCODE` in Tier 2 validation.
+
+Tier 2 validation MUST reject the Tier 1 reserved range `0x80–0xFF` with `GFX_ERROR_UNSUPPORTED_OPCODE`; Tier 1 validation and lowering MUST recognize only the Tier 1 opcodes in their core or adopted profile.
+
+A record MUST contain enough bytes for its complete fixed and variable layout before transition-state or backend checks are performed.
+
+## 7. Tier 2 stream lifecycle
+
+### 7.1 Lifecycle states
+
+Every valid Tier 2 stream has one of these states:
+
+- `OUTSIDE_FRAME`: no frame or pass is active.
+- `IN_FRAME`: a frame is active and no pass is active.
+- `IN_PASS`: a frame and pass are active.
+
+The initial state MUST be `OUTSIDE_FRAME`.
+
+### 7.2 Frame rules
+
+1. `LL_FRAME_BEGIN` MUST be in `OUTSIDE_FRAME`.
+2. `LL_FRAME_BEGIN` MUST record the command's window handle as the active frame window.
+3. `LL_FRAME_END` MUST be in `IN_FRAME`.
+4. `LL_FRAME_END` MUST refer to the same window handle as the corresponding frame begin.
+5. A stream ending in `IN_FRAME` MUST fail with `GFX_ERROR_INCOMPLETE_FRAME`.
+6. A stream ending in `IN_PASS` MUST fail with `GFX_ERROR_INCOMPLETE_PASS`.
+
+### 7.3 Pass rules
+
+1. `LL_PASS_BEGIN` MUST be in `IN_FRAME`.
+2. `LL_PASS_END` MUST be in `IN_PASS`.
+3. State and draw commands MUST execute only while `IN_PASS`.
+4. Window and resource commands MUST NOT execute while `IN_PASS`.
+5. `LL_NOP` MUST NOT change frame or pass state.
+
+State and draw commands include viewport, scissor, pipeline binding, buffer binding, uniform/texture binding, and non-indexed/indexed draw commands.
+
+Resource commands include window, frame, buffer, texture, shader, and pipeline lifecycle commands.
+
+### 7.4 Submission order
+
+Records inside a frame or pass MUST execute in stream order.
+
+A pass's observable color, depth, and stencil work MUST remain in that pass's submission order. Backends MUST NOT reorder work across a pass boundary or frame boundary.
+
+Tier 1 lowering MUST preserve low-level record order except where one Tier 1 record has a defined multi-record lowering in this specification or an adopted Tier 1 extension.
+
+## 8. Tier 2 structural validation
+
+`gfx_validate_stream` MUST validate a stream from outside-frame state and MUST NOT inspect backend resource existence or backend capability state.
+
+Structural validation MUST perform these checks in order:
+
+1. Stream pointer and size validity.
+2. Record header completeness.
+3. Record size and alignment.
+4. Record completeness.
+5. Known opcode and fixed layout.
+6. Variable payload layout.
+7. Frame/pass ordering.
+8. Complete final lifecycle state.
+
+The returned result MUST identify:
+
+- `offset`: the failing record offset or one past the stream for end-state failures;
+- `opcode`: the failing or relevant opcode, or `UINT16_MAX` when no complete record opcode exists.
+
+An empty stream MUST be structurally valid.
+
+A stream with a NULL buffer and nonzero size MUST fail with `GFX_ERROR_NULL_STREAM` at offset zero.
+
+The core structural error precedence MUST follow record position. Earlier errors MUST be reported before later records are considered. Size and layout checks MUST precede lifecycle transitions.
+
+## 9. Tier 2 execution
+
+Before any backend callback has observable execution effects, `gfx_execute_stream` MUST:
+
+1. Validate the complete stream structurally.
+2. Preflight every complete record against backend support.
+3. Run the stream only if every support check succeeds.
+
+This is a preflight guarantee, not a transaction guarantee. Backend runtime failures MUST stop execution at the failing record; earlier successful effects remain observable.
+
+For each supported record, the backend MUST receive:
+
+- exactly the record starting at the record offset;
+- the complete padded record size; and
+- the stream-record order.
+
+A backend MUST execute or reject the record before the next record can execute.
+
+The first runtime backend failure MUST be reported against the failing record offset and opcode.
+
+A successful stream execution MUST include successful completion of `end_stream`, if the backend provides that callback.
+
+A successful `end_stream` callback MUST NOT by itself guarantee GPU hardware completion. GPU completion semantics MUST be declared by the backend.
+
+An end-stream failure MUST report:
+
+- offset equal to the stream size; and
+- opcode equal to `UINT16_MAX`.
+
+## 10. Backend contract
+
+Every backend MUST provide:
+
+- `supports`: capability and opcode support check without changing backend state;
+- `execute`: execution of one complete record;
+- optional `destroy`: backend and resource cleanup; and
+- optional `end_stream`: submission flush or stream-end cleanup.
+
+`supports` MUST be side-effect free.
+
+Before any record executes, the implementation MUST check support for every record in the stream.
+
+`supports` MUST return unsupported for a known record it cannot execute. It MUST NOT silently reinterpret or omit the record.
+
+Backend callbacks MUST receive storage that remains valid for the duration of the callback.
+
+A runtime failure MUST return a gfx result code and MAY provide a backend-owned message.
+
+Backend resource validation MUST detect:
+
+- invalid or destroyed handles;
+- duplicate resource handles;
+- namespace mismatch;
+- incompatible resource usage;
+- invalid ranges or bounds;
+- unsupported enum values; and
+- backend-specific capability constraints.
+
+The generic execution engine MUST NOT add or remove records and MUST NOT know SDL or native resource APIs.
+
+## 11. Tier 1 core profile
+
+The Tier 1 core profile is the existing adopted high-level subset:
+
+- `GFX_OP_HL_PASS_BEGIN`
+- `GFX_OP_HL_DRAW`
+- `GFX_OP_HL_PASS_END`
+
+All three records MUST have zero high-level flags.
+
+### 11.1 Tier 1 pass begin
+
+`GFX_OP_HL_PASS_BEGIN` MUST:
+
+- occur in `IN_FRAME`;
+- not be nested inside a pass;
+- specify a nonzero color target handle;
+- specify four finite clear components; and
+- begin a high-level pass.
+
+A high-level pass MUST target the frame window's presentation color target through the lowering rules. The pass MUST clear and store that color target.
+
+### 11.2 Tier 1 draw
+
+`GFX_OP_HL_DRAW` MUST:
+
+- occur only inside a high-level pass;
+- specify nonzero pipeline and vertex-buffer handles;
+- specify a positive vertex count; and
+- keep `first_vertex` and `vertex_count` at or below `INT32_MAX`.
+
+Draw order MUST be Tier 1 submission order.
+
+### 11.3 Tier 1 pass end
+
+`GFX_OP_HL_PASS_END` MUST occur only inside a high-level pass and MUST end that pass.
+
+An empty high-level pass MUST remain observable because it performs its clear and store operations.
+
+### 11.4 Mixed Tier 1 streams
+
+A valid Tier 1 stream MUST contain complete frames.
+
+Resource and window operations MUST remain outside passes.
+
+A raw low-level pass MUST be treated as a complete low-level pass block. A high-level pass MUST NOT be nested in or mixed with a raw low-level pass.
+
+Known low-level records MAY appear outside both pass kinds, subject to Tier 2 ordering and payload rules.
+
+Unknown Tier 1 opcodes, or Tier 1 payload formats not adopted by the conformance profile, MUST be unsupported.
+
+Structural Tier 1 acceptance MUST NOT imply backend resource compatibility or backend opcode support.
+
+## 12. Tier 1 lowering
+
+Tier 1 lowering MUST be a pure transformation with no backend calls.
+
+The lowering rules for the core profile are:
+
+| Tier 1 record | Tier 2 output |
+|---|---|
+| `HL_PASS_BEGIN` | `LL_PASS_BEGIN` with the selected color target and color-clear flags |
+| `HL_DRAW` | `LL_BIND_PIPELINE`, `LL_BIND_VBUFFER`, and `LL_DRAW` |
+| `HL_PASS_END` | `LL_PASS_END` |
+| Known low-level record | unchanged opcode, flags, fixed layout, and payload |
+
+The output stream MUST be a complete valid Tier 2 stream.
+
+Lowering MUST preserve source identity for every emitted record. The source map MUST contain:
+
+- output byte offset;
+- originating Tier 1 byte offset; and
+- originating Tier 1 opcode.
+
+One Tier 1 record MAY map to multiple consecutive Tier 2 records.
+
+After lowering, the implementation MUST structurally validate the output Tier 2 stream.
+
+If lowering or final Tier 2 validation fails:
+
+- no output stream MUST remain logically published;
+- the compiled descriptor MUST be zeroed; and
+- source-map contents are unspecified.
+
+## 13. Compiled Tier 1 execution
+
+Before executing a compiled Tier 1 stream, gfx MUST validate:
+
+- the compiled descriptor;
+- compiled Tier 2 structure;
+- source-map shape and monotonicity;
+- map entries against output record offsets; and
+- compiled seal or mutation state.
+
+A descriptor mutation MUST fail with `GFX_ERROR_INVALID_ARGUMENT` and MUST NOT call backend execution.
+
+When runtime execution fails at a Tier 2 offset present in the source map, the returned result MUST identify:
+
+- the mapped Tier 1 input offset; and
+- the mapped Tier 1 input opcode.
+
+When no source mapping exists, such as an end-stream failure, Tier 1 origin fields MUST be `UINT32_MAX` and `UINT16_MAX`, respectively.
+
+The accidental-mutation seal is integrity support for descriptor use. It is NOT authentication or cryptographic signing.
+
+## 14. Result codes and diagnostic precedence
+
+The implementation MUST return exactly one primary `gfx_result_t` for an operation.
+
+Validation and argument errors MUST take precedence over backend support and execution.
+
+The core precedence for `gfx_execute_stream` is:
+
+1. invalid backend argument or missing required callback;
+2. structural stream validation;
+3. backend support preflight;
+4. record execution;
+5. end-stream callback.
+
+Backend support MUST be checked for the whole stream before any record executes.
+
+Runtime failure at record `N` MUST report record `N`, even if a later record is structurally valid or unsupported.
+
+The result offset and opcode MUST describe the operation or validation failure, except as required for end-stream and end-of-input errors.
+
+## 15. Threading and reentrancy
+
+Unless documented by a backend or application, concurrent use of the same recorder or backend MUST be treated as undefined.
+
+An API call's external stream and destination storage MUST remain caller-owned and immutable for the duration of that call.
+
+Calling a backend operation while the backend's own callback is executing is undefined unless the backend explicitly defines reentrancy.
+
+## 16. Backend capability declarations
+
+A backend MUST make its supported command subset observable through `supports`.
+
+A backend MAY support only a subset of portable Tier 2 commands.
+
+Unsupported known opcodes MUST report `GFX_ERROR_UNSUPPORTED_OPCODE` during preflight.
+
+Unsupported enum values or resource combinations MUST report `GFX_ERROR_UNSUPPORTED_VALUE` or `GFX_ERROR_INVALID_HANDLE` according to the applicable capability and resource rule.
+
+Backend capabilities MUST NOT alter structural validation. A backend-specific rejection MUST NOT be reported as an unknown or malformed record when the record is structurally valid.
+
+## 17. Non-goals of the core specification
+
+The core specification intentionally does not define:
+
+- public binary or wire compatibility;
+- GPU device selection policy;
+- GPU-completion or fence guarantees;
+- shader language reflection or portability;
+- render graph or frame graph behavior;
+- automatic barrier insertion;
+- resource aliasing or transient allocation;
+- pass sorting or draw sorting;
+- batching or instancing;
+- scene, mesh, material, camera, or transform semantics;
+- multithreading or parallel command generation;
+- ray tracing, compute, indirect drawing, queries, or readback;
+- pipeline caches or pipeline prewarming;
+- authentication or secrecy for compiled streams.
+
+These features require separate adopted specifications, capability declarations, and conformance tests.
+
+## 18. Conformance test requirements
+
+A conforming implementation MUST provide automated tests for at least:
+
+- empty, valid, and truncated streams;
+- all record alignment and padding boundaries;
+- every core opcode layout;
+- fixed and variable payload mismatches;
+- unknown and Tier 1 reserved opcodes;
+- frame begin/end mismatch and incomplete lifecycle states;
+- pass begin/end mismatch and pass nesting;
+- resource and state commands in invalid lifecycle positions;
+- failed recording atomicity and retained recorder errors;
+- capacity overflow and reset behavior;
+- complete backend support preflight;
+- first runtime failure and end-stream failure locations;
+- invalid, duplicate, destroyed, and namespace-mismatched handles;
+- Tier 1 validation and lowering;
+- mixed pass validation;
+- Tier 1 lowering capacity failures;
+- source-map correctness;
+- mutation detection for compiled streams.
+
+A test MUST assert primary result code, byte offset, opcode, lifecycle state, and backend callback count where applicable.
+
+## 19. Test mapping
+
+The following suites provide the current executable conformance evidence:
+
+- [`GfxValidator.c`](../../vendor/gfx/tests/src/GfxValidator.c): structural validation, preflight, execution, and failure locations.
+- [`GfxTier1.c`](../../vendor/gfx/tests/src/GfxTier1.c): Tier 1 lowering, mixed passes, lifecycle validation, capacity, and source mapping.
+- [`GfxGpu.c`](../../vendor/gfx/tests/src/GfxGpu.c): SDL GPU resource, frame, upload, handle, and backend behavior.
+
+Implementation changes affecting a normative requirement MUST update the specification and the corresponding conformance test in the same change.
