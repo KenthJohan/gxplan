@@ -3,10 +3,9 @@ IndentWidth: 4
 TabWidth: 4
 BreakBeforeBraces: Linux
 AlignOperands: true
-ColumnLimit: 180
+ColumnLimit: 0
 SortIncludes: false
-ContinuationIndentWidth: 4
-Cpp11BracedListStyle: false
+ContinuationIndentWidth: 0
 AllowAllParametersOfDeclarationOnNextLine: false
 AlignAfterOpenBracket: DontAlign
 AlignConsecutiveMacros: true
@@ -15,8 +14,3 @@ AlignConsecutiveDeclarations: Consecutive
 InsertNewlineAtEOF: true
 KeepEmptyLinesAtEOF: false
 BreakBeforeTernaryOperators: false
-BinPackArguments: true
-BinPackParameters: true
-ExperimentalAutoDetectBinPacking: false
-AllowShortEnumsOnASingleLine: false
-AllowShortFunctionsOnASingleLine: None
