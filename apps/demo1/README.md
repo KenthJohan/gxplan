@@ -131,8 +131,9 @@ destruction. Completed resources persist across streams until destroyed.
 The SDL backend uses separate, direct-indexed window, texture, buffer, shader
 and pipeline namespaces, each with valid IDs 1 through 2047 (zero is null).
 The same numeric ID can name resources of different types. Creating a duplicate
-within a type, using an absent or out-of-range handle, or treating a handle as
-the wrong type is an error. Swapchains occupy texture slots, so a swapchain
+within a type or using a handle absent from the command's required namespace is
+an error. A wrong-type reference cannot be detected if its numeric ID is also
+present in the required namespace. Swapchains occupy texture slots, so a swapchain
 and another texture cannot share an ID. Reusing an ID after destruction is
 permitted; handles do not carry generations, so callers must not use stale
 references after reuse. Destroy a window's pipelines before destroying the

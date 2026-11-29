@@ -218,6 +218,15 @@ void GfxTier1_test_validation_errors(void)
 	memcpy(bytes + input.stream.bytes.offset, &header, sizeof(header));
 	result = gfx_tier1_validate(bytes, input.stream.bytes.offset + sizeof(header));
 	test_assert(result.code == GFX_ERROR_INVALID_ORDER && result.opcode == GFX_OP_LL_NOP);
+
+	gfx_stream_t low = { .bytes = { .buf = bytes, .capacity = sizeof(bytes) } };
+	cmd_buffer_create_t buffer = { .buffer_id = 1, .size_bytes = 4 };
+	test_assert(gfx_stream_push(&low, GFX_OP_LL_FRAME_BEGIN, 0, &f, sizeof(f), NULL, 0) == GFX_OK);
+	test_assert(gfx_stream_push(&low, GFX_OP_LL_BUFFER_CREATE, 0, &buffer, sizeof(buffer), NULL, 0) == GFX_OK);
+	test_assert(gfx_stream_push(&low, GFX_OP_LL_FRAME_END, 0, &f, sizeof(f), NULL, 0) == GFX_OK);
+	test_assert(gfx_validate_stream(bytes, low.bytes.offset).code == GFX_OK);
+	result = gfx_tier1_validate(bytes, low.bytes.offset);
+	test_assert(result.code == GFX_ERROR_INVALID_ORDER && result.offset == sizeof(f) && result.opcode == GFX_OP_LL_BUFFER_CREATE);
 }
 
 void GfxTier1_test_capacity(void)

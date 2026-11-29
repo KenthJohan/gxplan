@@ -92,8 +92,9 @@ void gfx_tier1_stream_reset(gfx_tier1_stream_t *stream);
  * Source command and payload storage must not overlap the destination or
  * metadata. Each push is atomic and retains the first stream error. Complete
  * stream validation is still required before compilation. Records are
- * four-byte padded and may be unaligned. High-level flags must be zero;
- * low-level flags pass through.
+ * four-byte padded and may be unaligned. Window and resource operations are
+ * restricted to outside frames. High-level flags must be zero; low-level flags
+ * pass through.
  *
  * @param stream Recorder receiving the record.
  * @param opcode Opcode for the record.

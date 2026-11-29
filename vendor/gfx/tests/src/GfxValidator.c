@@ -70,6 +70,13 @@ void GfxValidator_test_execute_preflight(void)
 	test_assert(result.offset == sizeof(nop) && result.opcode == GFX_OP_LL_WINDOW_DESTROY);
 	test_assert(mock.executions == 0 && mock.finishes == 0);
 
+	mock.fail_opcode = GFX_OP_LL_NOP;
+	result = gfx_execute_stream(&mock.base, stream.bytes.buf, stream.bytes.offset);
+	test_assert(result.code == GFX_ERROR_UNSUPPORTED_OPCODE);
+	test_assert(result.offset == sizeof(nop) && result.opcode == GFX_OP_LL_WINDOW_DESTROY);
+	test_assert(mock.executions == 0 && mock.finishes == 0);
+	mock.fail_opcode = UINT16_MAX;
+
 	mock.unsupported = UINT16_MAX;
 	result           = gfx_execute_stream(&mock.base, stream.bytes.buf, stream.bytes.offset - 1);
 	test_assert(result.code == GFX_ERROR_TRUNCATED_RECORD && mock.executions == 0 && mock.finishes == 0);
@@ -581,5 +588,11 @@ void GfxValidator_test_order(void)
 	test_assert(gfx_stream_push_unsafe(&stream, GFX_OP_LL_FRAME_END, 0, &frame, sizeof(frame), NULL, 0) == GFX_OK);
 	test_assert(gfx_stream_push_unsafe(&stream, GFX_OP_LL_FRAME_BEGIN, 0, &other, sizeof(other), NULL, 0) == GFX_OK);
 	test_assert(gfx_stream_push_unsafe(&stream, GFX_OP_LL_FRAME_END, 0, &other, sizeof(other), NULL, 0) == GFX_OK);
+	expect(stream.bytes.buf, stream.bytes.offset, GFX_OK, stream.bytes.offset, UINT16_MAX);
+
+	gfx_stream_reset(&stream);
+	test_assert(gfx_stream_push(&stream, GFX_OP_LL_FRAME_BEGIN, 0, &frame, sizeof(frame), NULL, 0) == GFX_OK);
+	test_assert(gfx_stream_push(&stream, GFX_OP_LL_BUFFER_CREATE, 0, &buffer, sizeof(buffer), NULL, 0) == GFX_OK);
+	test_assert(gfx_stream_push(&stream, GFX_OP_LL_FRAME_END, 0, &frame, sizeof(frame), NULL, 0) == GFX_OK);
 	expect(stream.bytes.buf, stream.bytes.offset, GFX_OK, stream.bytes.offset, UINT16_MAX);
 }

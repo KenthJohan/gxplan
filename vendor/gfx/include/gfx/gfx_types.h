@@ -9,7 +9,10 @@
 extern "C" {
 #endif
 
-/** Opaque resource handle; zero is GFX_NULL_HANDLE. */
+/** Caller-assigned resource ID; zero is GFX_NULL_HANDLE.
+ * The command field determines the resource namespace. An ID may be reused
+ * after destruction; callers must not use stale references.
+ */
 typedef uint32_t gfx_handle_t;
 /** Reserved null handle value. */
 #define GFX_NULL_HANDLE ((gfx_handle_t)0)

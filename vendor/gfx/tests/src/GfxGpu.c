@@ -374,8 +374,9 @@ void GfxGpu_test_acquire_outcomes(void)
 	gfx_stream_reset(&stream);
 	test_assert(record_frame(&stream) == GFX_OK);
 	acquire_mode                  = 1;
+	unsigned draws_before          = draw_call_count;
 	gfx_execution_result_t result = execute_stream(backend, &stream);
-	test_assert(result.code == GFX_OK && result.skipped_frames == 1);
+	test_assert(result.code == GFX_OK && result.skipped_frames == 1 && draw_call_count == draws_before);
 	acquire_mode = 0;
 	result       = execute_stream(backend, &stream);
 	check(result);
@@ -385,6 +386,28 @@ void GfxGpu_test_acquire_outcomes(void)
 	acquire_mode = 0;
 	test_assert(result.code == GFX_ERROR_BACKEND && result.opcode == GFX_OP_LL_FRAME_BEGIN);
 	test_assert(result.message && strstr(result.message, "injected swapchain"));
+	gfx_backend_destroy(backend);
+
+	backend = make_backend();
+	gfx_stream_reset(&stream);
+	test_assert(record_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_stream_reset(&stream);
+	cmd_frame_t frame       = {.window_id = WINDOW_ID};
+	cmd_pass_begin_t pass   = {.color_tex_id = SWAPCHAIN_ID, .clear_flags = GFX_CLEAR_COLOR};
+	cmd_draw_t draw         = {.vertex_count = 3};
+	gfx_cmd_header_t end    = {0};
+	test_assert(PUSH(&stream, GFX_OP_LL_FRAME_BEGIN, frame, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_PASS_BEGIN, pass, NULL, 0) == GFX_OK);
+	uint32_t draw_offset = stream.bytes.offset;
+	test_assert(PUSH(&stream, GFX_OP_LL_DRAW, draw, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_PASS_END, end, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_FRAME_END, frame, NULL, 0) == GFX_OK);
+	acquire_mode = 1;
+	result = execute_stream(backend, &stream);
+	acquire_mode = 0;
+	test_assert(result.code == GFX_ERROR_INVALID_ORDER && result.offset == draw_offset && result.opcode == GFX_OP_LL_DRAW);
+	test_assert(result.skipped_frames == 0 && draw_call_count == draws_before + 1);
 	gfx_backend_destroy(backend);
 }
 
@@ -550,9 +573,16 @@ void GfxGpu_test_handle_boundaries(void)
 	gfx_stream_t         stream         = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
 	cmd_buffer_create_t  buffer         = {.buffer_id = GFX_BACKEND_SDLGPU_MAX_HANDLES - 1, .size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX};
 	cmd_buffer_destroy_t destroy_buffer = {.buffer_id = GFX_BACKEND_SDLGPU_MAX_HANDLES - 1};
+	gfx_handle_t         saved_id       = buffer.buffer_id;
+	const uint32_t       data[]         = {7, 11, 13, 17};
+	cmd_buffer_upload_t  upload         = {.buffer_id = saved_id, .data_size = sizeof(data)};
 	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) == GFX_OK);
 	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_DESTROY, destroy_buffer, NULL, 0) == GFX_OK);
 	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_UPLOAD, upload, data, sizeof(data)) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	check_gpu_buffer((sdl_backend_t *)backend, saved_id, data, sizeof(data));
+	gfx_stream_reset(&stream);
 	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_DESTROY, destroy_buffer, NULL, 0) == GFX_OK);
 	check(execute_stream(backend, &stream));
 	gfx_stream_reset(&stream);
