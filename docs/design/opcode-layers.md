@@ -77,9 +77,9 @@ record; end-of-stream failures have no originating record.
 **IMPLEMENTED**
 
 `gfx_tier1_compile` explicitly compiles mixed Tier 1 input to a pure Tier 2
-stream; `gfx_execute_stream` remains Tier 2-only. The checked Tier 1 recorder
+stream; `gfx_backend_sdlgpu_execute` remains Tier 2-only. The checked Tier 1 recorder
 and full validator share the input rules, while lowering is separate. Output
-records carry a source map for `gfx_execute_compiled`.
+records carry a source map for `gfx_backend_sdlgpu_execute_compiled`.
 
 **PROPOSAL**
 
@@ -222,8 +222,8 @@ prove that a field maps 1:1:
 
 ### IMPLEMENTED
 
-- `gfx_execute_stream` calls `gfx_validate_stream` before checking
-  `backend->ops->supports`.
+- `gfx_backend_sdlgpu_execute` calls `gfx_validate_stream` before checking
+  backend opcode support.
 - The validator recognizes Tier 2 opcodes, reports complete records in the
   reserved Tier 1 range as `GFX_ERROR_UNSUPPORTED_OPCODE`, and returns
   `GFX_ERROR_UNKNOWN_OPCODE` for other unrecognized opcodes.
@@ -237,7 +237,7 @@ prove that a field maps 1:1:
 
 - Opcode range `0x80–0xFF` is reserved for Tier 1 input.
 - Tier 1 opcodes are not valid low-level records and must not reach a Tier 2
-  backend's execution callback.
+  backend's execution loop.
 - A Tier 2-only executor must reject a complete high-level record in that range with
   `GFX_ERROR_UNSUPPORTED_OPCODE`, source offset, and opcode.
 - Rejection must occur after structural preflight and before any backend effect.

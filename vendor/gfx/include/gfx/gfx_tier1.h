@@ -134,18 +134,17 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size);
  */
 gfx_validation_result_t gfx_tier1_compile(const void *input, uint32_t size, gfx_stream_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, gfx_compiled_stream_t *compiled);
 
-/** Validate and execute a compiled Tier 1 stream.
+/** Validate a compiled descriptor, its stream, source map, and seal.
  *
- * Validates the compiled descriptor and map before backend preflight. Existing
- * Tier 2 execution and runtime-failure semantics are unchanged. On failure,
- * result.input_offset and result.input_opcode identify the originating Tier 1
- * record when available; otherwise both are set to their UINT limits.
- *
- * @param backend Backend that receives the compiled Tier 2 stream.
  * @param compiled Compiled stream descriptor to validate and execute.
- * @return Tier 2 execution result and optional originating Tier 1 location.
+ * @return Validation status and location in the compiled stream.
  */
-gfx_compiled_execution_result_t gfx_execute_compiled(gfx_backend_t *backend, const gfx_compiled_stream_t *compiled);
+gfx_validation_result_t gfx_compiled_validate(const gfx_compiled_stream_t *compiled);
+
+/** Map an execution result to its Tier 1 source. The descriptor must have
+ * passed gfx_compiled_validate and remain unchanged.
+ */
+gfx_compiled_execution_result_t gfx_compiled_map_result(const gfx_compiled_stream_t *compiled, gfx_execution_result_t execution);
 
 #ifdef __cplusplus
 }

@@ -63,13 +63,13 @@ const void *input, uint32_t size, gfx_stream_t *output, gfx_source_map_entry_t *
 	if (validation.code != GFX_OK)
 		return validation;
 
-	const uint8_t *bytes  = input;
-	uint32_t       offset = 0;
+	gfx_cmd_iter_t iter   = gfx_cmd_iter(input, size);
+	gfx_cmd_view_t cmd;
 	uint32_t       count  = 0;
-	while (offset < size) {
-		gfx_cmd_header_t header;
-		memcpy(&header, bytes + offset, sizeof(header));
-		const uint8_t *record = bytes + offset;
+	while (gfx_cmd_next(&iter, &cmd)) {
+		gfx_cmd_header_t header = cmd.header;
+		uint32_t offset = cmd.offset;
+		const uint8_t *record = cmd.bytes;
 		gfx_result_t   code;
 		switch (header.opcode) {
 		case GFX_OP_HL_PASS_BEGIN: {
@@ -109,7 +109,6 @@ const void *input, uint32_t size, gfx_stream_t *output, gfx_source_map_entry_t *
 			gfx_stream_reset(output);
 			return compile_result(code, offset, header.opcode);
 		}
-		offset += header.byte_size;
 	}
 	validation = gfx_validate_stream(output->bytes.buf, output->bytes.offset);
 	if (validation.code != GFX_OK) {
@@ -121,34 +120,32 @@ const void *input, uint32_t size, gfx_stream_t *output, gfx_source_map_entry_t *
 	return compile_result(GFX_OK, size, UINT16_MAX);
 }
 
-gfx_compiled_execution_result_t gfx_execute_compiled(gfx_backend_t *backend, const gfx_compiled_stream_t *compiled)
+gfx_validation_result_t gfx_compiled_validate(const gfx_compiled_stream_t *compiled)
 {
-	gfx_compiled_execution_result_t result = {.execution = {.code = GFX_ERROR_INVALID_ARGUMENT, .opcode = UINT16_MAX}, .input_offset = UINT32_MAX, .input_opcode = UINT16_MAX};
 	if (!compiled || !compiled->bytes || (!compiled->map && compiled->map_count))
-		return result;
+		return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
 	gfx_validation_result_t validation = gfx_validate_stream(compiled->bytes, compiled->size);
-	if (validation.code != GFX_OK) {
-		result.execution.code   = validation.code;
-		result.execution.offset = validation.offset;
-		result.execution.opcode = validation.opcode;
-		return result;
-	}
-	uint32_t offset = 0;
+	if (validation.code != GFX_OK)
+		return validation;
+	gfx_cmd_iter_t iter = gfx_cmd_iter(compiled->bytes, compiled->size);
+	gfx_cmd_view_t cmd;
 	uint32_t count  = 0;
-	while (offset < compiled->size) {
+	while (gfx_cmd_next(&iter, &cmd)) {
 		if (count >= compiled->map_count)
-			return result;
+			return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
 		const gfx_source_map_entry_t *entry = &compiled->map[count];
-		if (entry->output_offset != offset || entry->input_offset >= compiled->input_size || (count && entry->input_offset < compiled->map[count - 1].input_offset))
-			return result;
-		gfx_cmd_header_t header;
-		memcpy(&header, compiled->bytes + offset, sizeof(header));
-		offset += header.byte_size;
+		if (entry->output_offset != cmd.offset || entry->input_offset >= compiled->input_size || (count && entry->input_offset < compiled->map[count - 1].input_offset))
+			return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
 		count++;
 	}
 	if (count != compiled->map_count || compiled->seal != compiled_seal(compiled))
-		return result;
-	result.execution = gfx_execute_stream(backend, compiled->bytes, compiled->size);
+		return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
+	return validation;
+}
+
+gfx_compiled_execution_result_t gfx_compiled_map_result(const gfx_compiled_stream_t *compiled, gfx_execution_result_t execution)
+{
+	gfx_compiled_execution_result_t result = {.execution = execution, .input_offset = UINT32_MAX, .input_opcode = UINT16_MAX};
 	if (result.execution.code != GFX_OK && result.execution.offset < compiled->size && result.execution.opcode != UINT16_MAX) {
 		for (uint32_t i = 0; i < compiled->map_count; i++) {
 			if (compiled->map[i].output_offset == result.execution.offset) {

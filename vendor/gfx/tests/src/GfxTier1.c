@@ -6,48 +6,6 @@
 
 #define PUSH(s, op, cmd) gfx_tier1_stream_push((s), (op), 0, &(cmd), sizeof(cmd), NULL, 0)
 
-typedef struct {
-	gfx_backend_t base;
-	uint16_t      unsupported;
-	uint16_t      fail;
-	unsigned      support_count;
-	unsigned      execute_count;
-	bool          fail_end;
-} mock_t;
-
-static int supports(gfx_backend_t *backend, uint16_t opcode)
-{
-	mock_t *mock = (mock_t *)backend;
-	mock->support_count++;
-	return opcode != mock->unsupported;
-}
-
-static gfx_result_t execute(gfx_backend_t *backend, uint16_t opcode, const void *record, uint32_t size, uint32_t *skipped, const char **message)
-{
-	mock_t *mock = (mock_t *)backend;
-	(void)record;
-	(void)size;
-	(void)skipped;
-	mock->execute_count++;
-	if (opcode == mock->fail) {
-		*message = "injected";
-		return GFX_ERROR_BACKEND;
-	}
-	return GFX_OK;
-}
-
-static gfx_result_t end_stream(gfx_backend_t *backend, const char **message)
-{
-	mock_t *mock = (mock_t *)backend;
-	if (mock->fail_end) {
-		*message = "end";
-		return GFX_ERROR_BACKEND;
-	}
-	return GFX_OK;
-}
-
-static const gfx_backend_ops_t ops = { .supports = supports, .execute = execute, .end_stream = end_stream };
-
 static void frame(gfx_tier1_stream_t *stream)
 {
 	cmd_frame_t         f    = { .window_id = 1 };
@@ -265,36 +223,31 @@ void GfxTier1_test_execution_mapping(void)
 	gfx_compiled_stream_t  compiled;
 	frame(&input);
 	test_assert(gfx_tier1_compile(bytes, input.stream.bytes.offset, &output, map, 16, &compiled).code == GFX_OK);
-	mock_t                          mock   = { .base = { &ops }, .unsupported = GFX_OP_LL_BIND_VBUFFER, .fail = UINT16_MAX };
-	gfx_compiled_execution_result_t result = gfx_execute_compiled(&mock.base, &compiled);
-	test_assert(result.execution.code == GFX_ERROR_UNSUPPORTED_OPCODE && mock.execute_count == 0);
+	test_assert(gfx_compiled_validate(&compiled).code == GFX_OK);
+	gfx_execution_result_t execution = {.code = GFX_ERROR_UNSUPPORTED_OPCODE, .offset = map[3].output_offset, .opcode = GFX_OP_LL_BIND_VBUFFER};
+	gfx_compiled_execution_result_t result = gfx_compiled_map_result(&compiled, execution);
+	test_assert(result.execution.code == GFX_ERROR_UNSUPPORTED_OPCODE);
 	test_assert(result.execution.opcode == GFX_OP_LL_BIND_VBUFFER && result.input_opcode == GFX_OP_HL_DRAW && result.input_offset == map[3].input_offset);
-	mock.unsupported          = UINT16_MAX;
 	const uint16_t failures[] = { GFX_OP_LL_BIND_PIPELINE, GFX_OP_LL_BIND_VBUFFER, GFX_OP_LL_DRAW };
 	for (uint32_t i = 0; i < 3; i++) {
-		mock.fail = failures[i];
-		result    = gfx_execute_compiled(&mock.base, &compiled);
+		execution = (gfx_execution_result_t){.code = GFX_ERROR_BACKEND, .offset = map[i + 2].output_offset, .opcode = failures[i], .message = "injected"};
+		result = gfx_compiled_map_result(&compiled, execution);
 		test_assert(result.execution.code == GFX_ERROR_BACKEND && result.input_opcode == GFX_OP_HL_DRAW);
 		test_assert(result.execution.opcode == failures[i] && result.execution.offset == map[i + 2].output_offset);
 		test_assert(result.input_offset == map[i + 2].input_offset && strcmp(result.execution.message, "injected") == 0);
 	}
-	mock.fail = GFX_OP_LL_FRAME_BEGIN;
-	result    = gfx_execute_compiled(&mock.base, &compiled);
+	execution = (gfx_execution_result_t){.code = GFX_ERROR_BACKEND, .offset = 0, .opcode = GFX_OP_LL_FRAME_BEGIN};
+	result = gfx_compiled_map_result(&compiled, execution);
 	test_assert(result.execution.code == GFX_ERROR_BACKEND && result.input_opcode == GFX_OP_LL_FRAME_BEGIN && result.input_offset == 0);
-	mock.fail     = UINT16_MAX;
-	mock.fail_end = true;
-	result        = gfx_execute_compiled(&mock.base, &compiled);
+	execution = (gfx_execution_result_t){.code = GFX_ERROR_BACKEND, .offset = compiled.size, .opcode = UINT16_MAX};
+	result = gfx_compiled_map_result(&compiled, execution);
 	test_assert(result.execution.code == GFX_ERROR_BACKEND && result.input_offset == UINT32_MAX && result.input_opcode == UINT16_MAX);
-	unsigned previous = mock.execute_count;
 	map[2].input_offset++;
-	result = gfx_execute_compiled(&mock.base, &compiled);
-	test_assert(result.execution.code == GFX_ERROR_INVALID_ARGUMENT && mock.execute_count == previous);
+	test_assert(gfx_compiled_validate(&compiled).code == GFX_ERROR_INVALID_ARGUMENT);
 	map[2].input_offset--;
 	out[map[4].output_offset + sizeof(gfx_cmd_header_t)] ^= 1u;
-	result = gfx_execute_compiled(&mock.base, &compiled);
-	test_assert(result.execution.code == GFX_ERROR_INVALID_ARGUMENT && mock.execute_count == previous);
+	test_assert(gfx_compiled_validate(&compiled).code == GFX_ERROR_INVALID_ARGUMENT);
 	out[map[4].output_offset + sizeof(gfx_cmd_header_t)] ^= 1u;
 	map[0].output_offset++;
-	result = gfx_execute_compiled(&mock.base, &compiled);
-	test_assert(result.execution.code == GFX_ERROR_INVALID_ARGUMENT && mock.execute_count == previous);
+	test_assert(gfx_compiled_validate(&compiled).code == GFX_ERROR_INVALID_ARGUMENT);
 }

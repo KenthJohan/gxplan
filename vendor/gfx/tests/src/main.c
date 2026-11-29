@@ -9,7 +9,7 @@
 #include <bake_test.h>
 
 // Testsuite 'GfxValidator'
-void GfxValidator_test_execute_preflight(void);
+void GfxValidator_test_iterator(void);
 void GfxValidator_test_tier1_preflight(void);
 void GfxValidator_test_boundaries(void);
 void GfxValidator_test_bytebuf_append(void);
@@ -52,8 +52,8 @@ void GfxGpu_test_window_ownership(void);
 
 bake_test_case GfxValidator_testcases[] = {
     {
-        "test_execute_preflight",
-        GfxValidator_test_execute_preflight
+        "test_iterator",
+        GfxValidator_test_iterator
     },
     {
         "test_tier1_preflight",

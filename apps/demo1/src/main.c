@@ -83,13 +83,13 @@ static gfx_result_t record_teardown(gfx_stream_t *stream)
 	return GFX_OK;
 }
 
-static bool run_stream(gfx_backend_t *backend, gfx_stream_t *stream, gfx_result_t recording)
+static bool run_stream(gfx_backend_sdlgpu_t *backend, gfx_stream_t *stream, gfx_result_t recording)
 {
 	if (recording != GFX_OK) {
 		fprintf(stderr, "recording failed: %d\n", recording);
 		return false;
 	}
-	gfx_execution_result_t result = gfx_execute_stream(backend, stream->bytes.buf, stream->bytes.offset);
+	gfx_execution_result_t result = gfx_backend_sdlgpu_execute(backend, stream->bytes.buf, stream->bytes.offset);
 	if (result.code != GFX_OK) {
 		fprintf(stderr, "execution failed: code=%d offset=%u opcode=%u: %s\n", result.code, result.offset, result.opcode, result.message ? result.message : "stream validation failed");
 		return false;
@@ -115,8 +115,8 @@ int main(int argc, char **argv)
 		fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
 		return 1;
 	}
-	const char    *error   = NULL;
-	gfx_backend_t *backend = gfx_backend_sdlgpu_create(&error);
+	const char           *error   = NULL;
+	gfx_backend_sdlgpu_t *backend = gfx_backend_sdlgpu_create(&error);
 	if (!backend) {
 		fprintf(stderr, "GPU creation: %s\n", error);
 		SDL_Quit();
@@ -148,7 +148,7 @@ int main(int argc, char **argv)
 		gfx_stream_reset(&stream);
 		ok = run_stream(backend, &stream, record_teardown(&stream));
 	}
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 	SDL_Quit();
 	return ok ? 0 : 1;
 }

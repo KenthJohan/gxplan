@@ -158,10 +158,11 @@ static gfx_result_t record_frame(gfx_stream_t *stream)
 
 static int print_stream(const gfx_stream_t *stream)
 {
-	uint32_t offset = 0;
-	while (offset < stream->bytes.offset) {
-		gfx_cmd_header_t header;
-		memcpy(&header, stream->bytes.buf + offset, sizeof(header));
+	gfx_cmd_iter_t iter = gfx_cmd_iter(stream->bytes.buf, stream->bytes.offset);
+	gfx_cmd_view_t cmd;
+	while (gfx_cmd_next(&iter, &cmd)) {
+		uint32_t         offset = cmd.offset;
+		gfx_cmd_header_t header = cmd.header;
 		switch (header.opcode) {
 		case DEMO_OP_HL_CREATE_VERTEX_LAYOUT: {
 			demo_vertex_layout_t layout;
@@ -236,7 +237,10 @@ static int print_stream(const gfx_stream_t *stream)
 			fprintf(stderr, "unexpected demo opcode %u at offset %" PRIu32 "\n", header.opcode, offset);
 			return 1;
 		}
-		offset += header.byte_size;
+	}
+	if (iter.result.code != GFX_OK) {
+		fprintf(stderr, "invalid stream: code=%d offset=%" PRIu32 " opcode=%u\n", iter.result.code, iter.result.offset, iter.result.opcode);
+		return 1;
 	}
 	return 0;
 }

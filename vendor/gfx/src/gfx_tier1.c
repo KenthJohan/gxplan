@@ -133,38 +133,28 @@ gfx_result_t gfx_tier1_stream_push(gfx_tier1_stream_t *stream, uint16_t opcode, 
 
 gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size)
 {
-	const uint8_t     *bytes  = input;
-	uint32_t           offset = 0;
+	gfx_cmd_iter_t     iter   = gfx_cmd_iter(input, size);
+	gfx_cmd_view_t     cmd;
 	gfx_stream_state_t state  = GFX_STREAM_OUTSIDE_FRAME;
 	gfx_handle_t       window = GFX_NULL_HANDLE;
 	gfx_tier1_pass_t   pass   = GFX_TIER1_NO_PASS;
-	if (!bytes && size)
-		return result(GFX_ERROR_NULL_STREAM, 0, UINT16_MAX);
-	while (offset < size) {
-		uint32_t         remaining = size - offset;
-		gfx_cmd_header_t header;
-		if (remaining < sizeof(header))
-			return result(GFX_ERROR_TRUNCATED_HEADER, offset, UINT16_MAX);
-		memcpy(&header, bytes + offset, sizeof(header));
-		if (header.byte_size < sizeof(header) || (header.byte_size & 3u))
-			return result(GFX_ERROR_INVALID_RECORD_SIZE, offset, header.opcode);
-		if (header.byte_size > remaining)
-			return result(GFX_ERROR_TRUNCATED_RECORD, offset, header.opcode);
+	while (gfx_cmd_next(&iter, &cmd)) {
 		uint32_t     fixed_size;
 		uint64_t     payload_size;
-		gfx_result_t code = gfx_tier1_layout(header.opcode, bytes + offset, header.byte_size, &fixed_size, &payload_size);
+		gfx_result_t code = gfx_tier1_layout(cmd.header.opcode, cmd.bytes, cmd.header.byte_size, &fixed_size, &payload_size);
 		if (code != GFX_OK)
-			return result(code, offset, header.opcode);
-		if ((uint64_t)fixed_size + ((payload_size + 3u) & ~(uint64_t)3u) != header.byte_size)
-			return result(GFX_ERROR_INVALID_PAYLOAD_SIZE, offset, header.opcode);
-		code = gfx_tier1_transition(header.opcode, header.flags, bytes + offset, &state, &window, &pass);
+			return result(code, cmd.offset, cmd.header.opcode);
+		if ((uint64_t)fixed_size + ((payload_size + 3u) & ~(uint64_t)3u) != cmd.header.byte_size)
+			return result(GFX_ERROR_INVALID_PAYLOAD_SIZE, cmd.offset, cmd.header.opcode);
+		code = gfx_tier1_transition(cmd.header.opcode, cmd.header.flags, cmd.bytes, &state, &window, &pass);
 		if (code != GFX_OK)
-			return result(code, offset, header.opcode);
-		offset += header.byte_size;
+			return result(code, cmd.offset, cmd.header.opcode);
 	}
+	if (iter.result.code != GFX_OK)
+		return iter.result;
 	if (state == GFX_STREAM_IN_PASS)
-		return result(GFX_ERROR_INCOMPLETE_PASS, offset, UINT16_MAX);
+		return result(GFX_ERROR_INCOMPLETE_PASS, iter.offset, UINT16_MAX);
 	if (state == GFX_STREAM_IN_FRAME)
-		return result(GFX_ERROR_INCOMPLETE_FRAME, offset, UINT16_MAX);
-	return result(GFX_OK, offset, UINT16_MAX);
+		return result(GFX_ERROR_INCOMPLETE_FRAME, iter.offset, UINT16_MAX);
+	return result(GFX_OK, iter.offset, UINT16_MAX);
 }

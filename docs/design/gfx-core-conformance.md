@@ -18,7 +18,7 @@ A gfx implementation MUST identify at least one of these profiles:
 
 - **Tier 2 conformance**: validates and executes Tier 2 streams.
 - **Tier 1 conformance**: implements Tier 1 recording, validation, lowering, compiled-stream execution, and source mapping.
-- **Backend conformance**: implements `gfx_backend_ops_t` and the execution contract for a supported subset of Tier 2 opcodes.
+- **Backend conformance**: implements the execution contract for a supported subset of Tier 2 opcodes.
 
 Tier 1 conformance includes Tier 2 conformance for the generated Tier 2 stream.
 
@@ -178,7 +178,7 @@ The core structural error precedence MUST follow record position. Earlier errors
 
 ## 9. Tier 2 execution
 
-Before any backend callback has observable execution effects, `gfx_execute_stream` MUST:
+Before a backend executes any record, its stream execution function MUST:
 
 1. Validate the complete stream structurally.
 2. Preflight every complete record against backend support.
@@ -196,9 +196,9 @@ A backend MUST execute or reject the record before the next record can execute.
 
 The first runtime backend failure MUST be reported against the failing record offset and opcode.
 
-A successful stream execution MUST include successful completion of `end_stream`, if the backend provides that callback.
+A successful stream execution MUST include successful completion of any stream-end submission flush.
 
-A successful `end_stream` callback MUST NOT by itself guarantee GPU hardware completion. GPU completion semantics MUST be declared by the backend.
+A successful stream-end flush MUST NOT by itself guarantee GPU hardware completion. GPU completion semantics MUST be declared by the backend.
 
 A backend MAY successfully skip a frame when no presentation drawable is available. It MUST still perform the applicable resource, value, and ordering checks for that frame. A successfully ended skipped frame increments `skipped_frames`; its pass clears and draws need not produce presentation effects. A frame that fails before successful frame end MUST NOT be counted as successfully skipped.
 
@@ -209,20 +209,14 @@ An end-stream failure MUST report:
 
 ## 10. Backend contract
 
-Every backend MUST provide:
-
-- `supports`: capability and opcode support check without changing backend state;
-- `execute`: execution of one complete record;
-- optional `destroy`: backend and resource cleanup; and
-- optional `end_stream`: submission flush or stream-end cleanup.
-
-`supports` MUST be side-effect free.
+Every backend MUST provide stream execution and resource cleanup, and MUST
+check opcode support without changing backend state.
 
 Before any record executes, the implementation MUST check support for every record in the stream.
 
-`supports` MUST return unsupported for a known record it cannot execute. It MUST NOT silently reinterpret or omit the record.
+Support preflight MUST reject a known record the backend cannot execute. It MUST NOT silently reinterpret or omit the record.
 
-Backend callbacks MUST receive storage that remains valid for the duration of the callback.
+Stream storage MUST remain valid and unchanged for the duration of execution.
 
 A runtime failure MUST return a gfx result code and MAY provide a backend-owned message.
 
@@ -349,13 +343,13 @@ The implementation MUST return exactly one primary `gfx_result_t` for an operati
 
 Argument and structural validation errors detected before preflight MUST take precedence over backend support and execution. Runtime argument and resource errors cannot take precedence over support preflight.
 
-The core precedence for `gfx_execute_stream` is:
+The core precedence for backend stream execution is:
 
-1. invalid backend argument or missing required callback;
+1. invalid backend argument;
 2. structural stream validation;
 3. backend support preflight;
 4. record execution;
-5. end-stream callback.
+5. end-stream flush.
 
 Backend support MUST be checked for the whole stream before any record executes.
 
@@ -369,11 +363,11 @@ Unless documented by a backend or application, concurrent use of the same record
 
 An API call's external stream and destination storage MUST remain caller-owned for the duration of that call. Input storage MUST remain immutable; destination storage MAY be modified by the operation as specified by its API contract, but MUST NOT be modified concurrently by the caller.
 
-Calling a backend operation while the backend's own callback is executing is undefined unless the backend explicitly defines reentrancy.
+Reentrant backend operations are undefined unless the backend explicitly defines reentrancy.
 
 ## 16. Backend capability declarations
 
-A backend MUST make its supported command subset observable through `supports`.
+A backend MUST make its supported command subset observable through preflight.
 
 A backend MAY support only a subset of portable Tier 2 commands.
 
@@ -389,7 +383,7 @@ The **portable rendering baseline v1** is an optional profile in addition to the
 
 The profile applies to configurations capable of creating a device that accepts Vulkan-targeted SPIR-V 1.0, a presentation window, and an available drawable. It does not require SPIR-V translation or support on other platforms. Device creation, window-system errors, device loss, and allocation failures remain possible and MUST be reported as failures, not treated as conformance passes. A skipped drawable is subject to section 9 and does not provide rendering-result evidence.
 
-The required Tier 2 commands are `LL_NOP`, `LL_WINDOW_CREATE`, `LL_WINDOW_DESTROY`, `LL_FRAME_BEGIN`, `LL_FRAME_END`, `LL_BUFFER_CREATE`, `LL_BUFFER_UPLOAD`, `LL_BUFFER_DESTROY`, `LL_SHADER_CREATE`, `LL_SHADER_DESTROY`, `LL_PIPELINE_CREATE`, `LL_PIPELINE_DESTROY`, `LL_PASS_BEGIN`, `LL_PASS_END`, `LL_BIND_PIPELINE`, `LL_BIND_VBUFFER`, and `LL_DRAW`. All required command flags are zero. The backend MUST also execute streams generated by the section 12 Tier 1 lowering for these operations. The opcode-only `supports` callback does not advertise individual formats, limits, or this profile.
+The required Tier 2 commands are `LL_NOP`, `LL_WINDOW_CREATE`, `LL_WINDOW_DESTROY`, `LL_FRAME_BEGIN`, `LL_FRAME_END`, `LL_BUFFER_CREATE`, `LL_BUFFER_UPLOAD`, `LL_BUFFER_DESTROY`, `LL_SHADER_CREATE`, `LL_SHADER_DESTROY`, `LL_PIPELINE_CREATE`, `LL_PIPELINE_DESTROY`, `LL_PASS_BEGIN`, `LL_PASS_END`, `LL_BIND_PIPELINE`, `LL_BIND_VBUFFER`, and `LL_DRAW`. All required command flags are zero. The backend MUST also execute streams generated by the section 12 Tier 1 lowering for these operations. Opcode preflight alone does not advertise individual formats, limits, or this profile.
 
 The following minimums are required simultaneously; backends MAY support more. A value beyond a minimum is not necessarily invalid.
 
@@ -411,7 +405,7 @@ The presentation attachment uses an SDR sRGB-encoded output with four eight-bit 
 
 The baseline image oracle compares decoded RGB channels in the attachment's encoded numeric space, allowing an absolute error of two eight-bit code values per channel, and samples pixels at least two pixels from primitive edges. Presentation capture MUST document and account for channel order and any known compositor conversion. Captures affected by unknown color conversion, occlusion, scaling, or an unavailable drawable are not valid evidence. Alpha composition by the window system is not part of this oracle.
 
-Baseline conformance evidence MUST include positive and boundary tests for the table above, rejection of invalid handle and out-of-bounds inputs, and actual output tests for an empty clear, a triangle, and overlapping opaque triangles in both orders. Output tests MUST include control cases that change the clear color or draw order and demonstrate a corresponding pixel change. An unavailable capture MUST be reported as not run, not as a pass. Existing callback-count tests are supplementary evidence only.
+Baseline conformance evidence MUST include positive and boundary tests for the table above, rejection of invalid handle and out-of-bounds inputs, and actual output tests for an empty clear, a triangle, and overlapping opaque triangles in both orders. Output tests MUST include control cases that change the clear color or draw order and demonstrate a corresponding pixel change. An unavailable capture MUST be reported as not run, not as a pass. Call-count tests are supplementary evidence only.
 
 The current baseline test mapping is:
 
@@ -477,7 +471,7 @@ A conforming implementation MUST provide automated tests for at least:
 - source-map correctness;
 - mutation detection for compiled streams.
 
-A test MUST assert primary result code, byte offset, opcode, lifecycle state, and backend callback count where applicable.
+A test MUST assert primary result code, byte offset, opcode, lifecycle state, and observable backend effects where applicable.
 
 ## 19. Test mapping
 

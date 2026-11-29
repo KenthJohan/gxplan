@@ -100,10 +100,10 @@ static bool test_submit(SDL_GPUCommandBuffer *command)
 #undef SDL_DrawGPUPrimitives
 #include "gfx_test_fixture.h"
 
-static gfx_backend_t *make_backend(void)
+static gfx_backend_sdlgpu_t *make_backend(void)
 {
 	const char    *error   = NULL;
-	gfx_backend_t *backend = gfx_backend_sdlgpu_create(&error);
+	gfx_backend_sdlgpu_t *backend = gfx_backend_sdlgpu_create(&error);
 	if (!backend)
 		fprintf(stderr, "GPU creation: %s\n", error);
 	test_assert(backend);
@@ -118,12 +118,12 @@ static void check(gfx_execution_result_t result)
 	test_assert(result.code == GFX_OK);
 }
 
-static gfx_execution_result_t execute_stream(gfx_backend_t *backend, gfx_stream_t *stream)
+static gfx_execution_result_t execute_stream(gfx_backend_sdlgpu_t *backend, gfx_stream_t *stream)
 {
-	return gfx_execute_stream(backend, stream->bytes.buf, stream->bytes.offset);
+	return gfx_backend_sdlgpu_execute(backend, stream->bytes.buf, stream->bytes.offset);
 }
 
-static gfx_execution_result_t execute_baseline_frame(gfx_backend_t *backend, int clear, int draw_order)
+static gfx_execution_result_t execute_baseline_frame(gfx_backend_sdlgpu_t *backend, int clear, int draw_order)
 {
 	uint8_t input_bytes[512], output_bytes[512];
 	gfx_tier1_stream_t input = {.stream = {.bytes = {.buf = input_bytes, .capacity = sizeof(input_bytes)}}};
@@ -145,7 +145,7 @@ static gfx_execution_result_t execute_baseline_frame(gfx_backend_t *backend, int
 	test_assert(gfx_tier1_stream_push(&input, GFX_OP_HL_PASS_END, 0, &end, sizeof(end), NULL, 0) == GFX_OK);
 	test_assert(gfx_tier1_stream_push(&input, GFX_OP_LL_FRAME_END, 0, &frame, sizeof(frame), NULL, 0) == GFX_OK);
 	test_assert(gfx_tier1_compile(input_bytes, input.stream.bytes.offset, &output, map, 16, &compiled).code == GFX_OK);
-	return gfx_execute_compiled(backend, &compiled).execution;
+	return gfx_backend_sdlgpu_execute_compiled(backend, &compiled).execution;
 }
 
 static void check_gpu_buffer(sdl_backend_t *ctx, gfx_handle_t id, const uint32_t *expected, uint32_t size)
@@ -177,7 +177,7 @@ void GfxGpu_test_upload_batching(void)
 		uint8_t  bytes[1025];
 	} storage;
 	gfx_stream_t        stream  = {.bytes = {.buf = storage.bytes + 1, .capacity = sizeof(storage.bytes) - 1}};
-	gfx_backend_t      *backend = make_backend();
+	gfx_backend_sdlgpu_t      *backend = make_backend();
 	sdl_backend_t      *ctx     = (sdl_backend_t *)backend;
 	cmd_buffer_create_t one     = {.buffer_id = 1, .size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX};
 	cmd_buffer_create_t two     = {.buffer_id = 2, .size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX};
@@ -214,14 +214,14 @@ void GfxGpu_test_upload_batching(void)
 	check(execute_stream(backend, &stream));
 	test_assert(copy_pass_count == 2 && submit_count == 2);
 	check_gpu_buffer(ctx, 1, first, sizeof(first));
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_upload_batch_failures(void)
 {
 	uint8_t             bytes[512];
 	gfx_stream_t        stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	gfx_backend_t      *backend = make_backend();
+	gfx_backend_sdlgpu_t      *backend = make_backend();
 	sdl_backend_t      *ctx     = (sdl_backend_t *)backend;
 	cmd_buffer_create_t one     = {.buffer_id = 1, .size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX};
 	cmd_buffer_create_t two     = {.buffer_id = 2, .size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX};
@@ -244,7 +244,7 @@ void GfxGpu_test_upload_batch_failures(void)
 	test_assert(result.message && strstr(result.message, "injected upload"));
 	test_assert(copy_pass_count == 1 && submit_count == 1 && !ctx->upload_command);
 	check_gpu_buffer(ctx, 1, data, sizeof(data));
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 
 	backend = make_backend();
 	gfx_stream_reset(&stream);
@@ -257,7 +257,7 @@ void GfxGpu_test_upload_batch_failures(void)
 	fail_submission = false;
 	test_assert(result.code == GFX_ERROR_BACKEND && result.offset == stream.bytes.offset && result.opcode == UINT16_MAX);
 	test_assert(result.message && strstr(result.message, "injected submission"));
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 
 	backend = make_backend();
 	ctx     = (sdl_backend_t *)backend;
@@ -273,7 +273,7 @@ void GfxGpu_test_upload_batch_failures(void)
 	fail_submission = false;
 	test_assert(result.code == GFX_ERROR_BACKEND && result.offset == offset && result.opcode == GFX_OP_LL_BUFFER_CREATE);
 	test_assert(!find_buffer(ctx, 2) && !ctx->upload_command);
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_demo(void)
@@ -283,7 +283,7 @@ void GfxGpu_test_demo(void)
 		uint8_t  bytes[16385];
 	} storage;
 	gfx_stream_t   stream  = {.bytes = {.buf = storage.bytes + 1, .capacity = sizeof(storage.bytes) - 1}};
-	gfx_backend_t *backend = make_backend();
+	gfx_backend_sdlgpu_t *backend = make_backend();
 	test_assert(record_setup(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
 	for (int i = 0; i < 3; i++) {
@@ -323,7 +323,7 @@ void GfxGpu_test_demo(void)
 	gfx_stream_reset(&stream);
 	test_assert(record_teardown(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_tier1(void)
@@ -334,7 +334,7 @@ void GfxGpu_test_tier1(void)
 	gfx_stream_t output = {.bytes = {.buf = output_bytes, .capacity = sizeof(output_bytes)}};
 	gfx_source_map_entry_t map[16];
 	gfx_compiled_stream_t compiled;
-	gfx_backend_t *backend = make_backend();
+	gfx_backend_sdlgpu_t *backend = make_backend();
 	acquire_mode = 0;
 	test_assert(record_setup(&setup) == GFX_OK);
 	check(execute_stream(backend, &setup));
@@ -352,10 +352,16 @@ void GfxGpu_test_tier1(void)
 	test_assert(gfx_tier1_compile(input_bytes, input.stream.bytes.offset, &output, map, 16, &compiled).code == GFX_OK);
 	draw_call_count = 0;
 	submit_count = 0;
-	gfx_compiled_execution_result_t result = gfx_execute_compiled(backend, &compiled);
+	gfx_compiled_execution_result_t result = gfx_backend_sdlgpu_execute_compiled(backend, &compiled);
 	check(result.execution);
 	test_assert(result.execution.skipped_frames == 0 && draw_call_count == 1 && submit_count == 1);
 	test_assert(last_vertex_count == 3 && last_first_vertex == 0);
+
+	map[2].input_offset++;
+	result = gfx_backend_sdlgpu_execute_compiled(backend, &compiled);
+	test_assert(result.execution.code == GFX_ERROR_INVALID_ARGUMENT && draw_call_count == 1 && submit_count == 1);
+	test_assert(result.input_offset == UINT32_MAX && result.input_opcode == UINT16_MAX);
+	map[2].input_offset--;
 
 	gfx_tier1_stream_reset(&input);
 	draw.vertex_buffer_id = 999;
@@ -365,18 +371,18 @@ void GfxGpu_test_tier1(void)
 	test_assert(PUSH_TIER1(GFX_OP_HL_PASS_END, end) == GFX_OK);
 	test_assert(PUSH_TIER1(GFX_OP_LL_FRAME_END, f) == GFX_OK);
 	test_assert(gfx_tier1_compile(input_bytes, input.stream.bytes.offset, &output, map, 16, &compiled).code == GFX_OK);
-	result = gfx_execute_compiled(backend, &compiled);
+	result = gfx_backend_sdlgpu_execute_compiled(backend, &compiled);
 	test_assert(result.execution.code == GFX_ERROR_INVALID_HANDLE && result.execution.opcode == GFX_OP_LL_BIND_VBUFFER);
 	test_assert(result.input_opcode == GFX_OP_HL_DRAW && result.input_offset == map[3].input_offset);
 #undef PUSH_TIER1
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_baseline(void)
 {
 	uint8_t bytes[16384];
 	gfx_stream_t stream = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	gfx_backend_t *backend = make_backend();
+	gfx_backend_sdlgpu_t *backend = make_backend();
 	test_assert(record_baseline_setup(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
 	sdl_backend_t *ctx = (sdl_backend_t *)backend;
@@ -389,7 +395,7 @@ void GfxGpu_test_baseline(void)
 		GFX_OP_LL_BIND_VBUFFER, GFX_OP_LL_DRAW
 	};
 	for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); i++)
-		test_assert(backend->ops->supports(backend, required[i]));
+		test_assert(supports(required[i]));
 	SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(ctx->device, ctx->windows[WINDOW_ID].window);
 	test_assert(format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM || format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
 
@@ -419,7 +425,7 @@ void GfxGpu_test_baseline(void)
 	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_UPLOAD, upload, &tail, sizeof(tail)) == GFX_OK);
 	result = execute_stream(backend, &stream);
 	test_assert(result.code == GFX_ERROR_UNSUPPORTED_VALUE && result.offset == 0 && result.opcode == GFX_OP_LL_BUFFER_UPLOAD);
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 
 	backend = make_backend();
 	gfx_stream_reset(&stream);
@@ -445,7 +451,7 @@ void GfxGpu_test_baseline(void)
 	test_assert(PUSH(&stream, GFX_OP_LL_FRAME_END, frame, NULL, 0) == GFX_OK);
 	result = execute_stream(backend, &stream);
 	test_assert(result.code == GFX_ERROR_INVALID_ORDER && result.offset == draw_offset && result.opcode == GFX_OP_LL_DRAW);
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_baseline_image(void)
@@ -457,7 +463,7 @@ void GfxGpu_test_baseline_image(void)
 	test_assert(strcmp(SDL_GetCurrentVideoDriver(), "x11") == 0);
 	uint8_t bytes[16384];
 	gfx_stream_t stream = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	gfx_backend_t *backend = make_backend();
+	gfx_backend_sdlgpu_t *backend = make_backend();
 	test_assert(record_baseline_setup(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
 	sdl_backend_t *ctx = (sdl_backend_t *)backend;
@@ -479,14 +485,14 @@ void GfxGpu_test_baseline_image(void)
 	gfx_stream_reset(&stream);
 	test_assert(record_teardown(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_invalid_upload(void)
 {
 	uint8_t        bytes[16384];
 	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	gfx_backend_t *backend = make_backend();
+	gfx_backend_sdlgpu_t *backend = make_backend();
 	test_assert(record_setup(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
 	gfx_stream_reset(&stream);
@@ -496,14 +502,14 @@ void GfxGpu_test_invalid_upload(void)
 	gfx_execution_result_t result = execute_stream(backend, &stream);
 	test_assert(result.code == GFX_ERROR_UNSUPPORTED_VALUE && result.offset == 0);
 	test_assert(result.opcode == GFX_OP_LL_BUFFER_UPLOAD && result.message);
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_acquire_outcomes(void)
 {
 	uint8_t        bytes[16384];
 	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	gfx_backend_t *backend = make_backend();
+	gfx_backend_sdlgpu_t *backend = make_backend();
 	test_assert(record_setup(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
 	gfx_stream_reset(&stream);
@@ -521,7 +527,7 @@ void GfxGpu_test_acquire_outcomes(void)
 	acquire_mode = 0;
 	test_assert(result.code == GFX_ERROR_BACKEND && result.opcode == GFX_OP_LL_FRAME_BEGIN);
 	test_assert(result.message && strstr(result.message, "injected swapchain"));
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 
 	backend = make_backend();
 	gfx_stream_reset(&stream);
@@ -543,21 +549,21 @@ void GfxGpu_test_acquire_outcomes(void)
 	acquire_mode = 0;
 	test_assert(result.code == GFX_ERROR_INVALID_ORDER && result.offset == draw_offset && result.opcode == GFX_OP_LL_DRAW);
 	test_assert(result.skipped_frames == 0 && draw_call_count == draws_before + 1);
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_injected_failures(void)
 {
 	uint8_t        bytes[16384];
 	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	gfx_backend_t *backend = make_backend();
+	gfx_backend_sdlgpu_t *backend = make_backend();
 	test_assert(record_setup(&stream) == GFX_OK);
 	fail_buffer_creation          = true;
 	gfx_execution_result_t result = execute_stream(backend, &stream);
 	fail_buffer_creation          = false;
 	test_assert(result.code == GFX_ERROR_BACKEND && result.opcode == GFX_OP_LL_BUFFER_CREATE);
 	test_assert(result.message && strstr(result.message, "injected buffer"));
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 
 	backend = make_backend();
 	gfx_stream_reset(&stream);
@@ -567,7 +573,7 @@ void GfxGpu_test_injected_failures(void)
 	fail_upload_mapping = false;
 	test_assert(result.code == GFX_ERROR_BACKEND && result.opcode == GFX_OP_LL_BUFFER_UPLOAD);
 	test_assert(result.message && strstr(result.message, "injected upload"));
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 
 	for (int failure = 0; failure < 2; failure++) {
 		backend = make_backend();
@@ -584,7 +590,7 @@ void GfxGpu_test_injected_failures(void)
 		test_assert(result.code == GFX_ERROR_BACKEND);
 		test_assert(result.opcode == (failure == 0 ? GFX_OP_LL_PASS_BEGIN : GFX_OP_LL_FRAME_END));
 		test_assert(result.message && strstr(result.message, "injected"));
-		gfx_backend_destroy(backend);
+		gfx_backend_sdlgpu_destroy(backend);
 	}
 }
 
@@ -592,7 +598,7 @@ void GfxGpu_test_invalid_draw_and_duplicate_handle(void)
 {
 	uint8_t        bytes[16384];
 	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	gfx_backend_t *backend = make_backend();
+	gfx_backend_sdlgpu_t *backend = make_backend();
 	test_assert(record_setup(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
 	gfx_stream_reset(&stream);
@@ -600,7 +606,7 @@ void GfxGpu_test_invalid_draw_and_duplicate_handle(void)
 	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, duplicate, NULL, 0) == GFX_OK);
 	gfx_execution_result_t result = execute_stream(backend, &stream);
 	test_assert(result.code == GFX_ERROR_INVALID_HANDLE && result.opcode == GFX_OP_LL_BUFFER_CREATE);
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 
 	backend = make_backend();
 	gfx_stream_reset(&stream);
@@ -624,14 +630,14 @@ void GfxGpu_test_invalid_draw_and_duplicate_handle(void)
 	result = execute_stream(backend, &stream);
 	test_assert(result.code == GFX_ERROR_UNSUPPORTED_VALUE && result.opcode == GFX_OP_LL_DRAW);
 	test_assert(result.offset == offset);
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_separate_handle_namespaces(void)
 {
 	uint8_t                 bytes[16384];
 	gfx_stream_t            stream   = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	gfx_backend_t          *backend  = make_backend();
+	gfx_backend_sdlgpu_t          *backend  = make_backend();
 	const char              title[]  = "shared handles";
 	cmd_window_create_t     window   = {.window_id = 1, .swapchain_tex_id = 1, .width = 320, .height = 240, .present_mode = GFX_PRESENT_VSYNC, .title_len = sizeof(title) - 1};
 	cmd_buffer_create_t     buffer   = {.buffer_id = 1, .size_bytes = sizeof(vertices), .usage_flags = GFX_BUFFER_VERTEX};
@@ -682,7 +688,7 @@ void GfxGpu_test_separate_handle_namespaces(void)
 	test_assert(PUSH(&stream, GFX_OP_LL_WINDOW_DESTROY, destroy_window, NULL, 0) == GFX_OK);
 	check(execute_stream(backend, &stream));
 	test_assert(!find_window(ctx, 1) && !find_texture(ctx, 1) && !find_buffer(ctx, 1));
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_handle_boundaries(void)
@@ -690,7 +696,7 @@ void GfxGpu_test_handle_boundaries(void)
 	const gfx_handle_t invalid[] = {0, GFX_BACKEND_SDLGPU_MAX_HANDLES, UINT32_MAX};
 	uint8_t            bytes[256];
 	for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
-		gfx_backend_t *backend = make_backend();
+		gfx_backend_sdlgpu_t *backend = make_backend();
 		sdl_backend_t *ctx     = (sdl_backend_t *)backend;
 		for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
 			test_assert(!find_window(ctx, invalid[i]) && !find_texture(ctx, invalid[i]));
@@ -702,9 +708,9 @@ void GfxGpu_test_handle_boundaries(void)
 		test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) == GFX_OK);
 		gfx_execution_result_t result = execute_stream(backend, &stream);
 		test_assert(result.code == GFX_ERROR_INVALID_HANDLE && result.opcode == GFX_OP_LL_BUFFER_CREATE);
-		gfx_backend_destroy(backend);
+		gfx_backend_sdlgpu_destroy(backend);
 	}
-	gfx_backend_t       *backend        = make_backend();
+	gfx_backend_sdlgpu_t       *backend        = make_backend();
 	gfx_stream_t         stream         = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
 	cmd_buffer_create_t  buffer         = {.buffer_id = GFX_BACKEND_SDLGPU_MAX_HANDLES - 1, .size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX};
 	cmd_buffer_destroy_t destroy_buffer = {.buffer_id = GFX_BACKEND_SDLGPU_MAX_HANDLES - 1};
@@ -724,14 +730,14 @@ void GfxGpu_test_handle_boundaries(void)
 	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_DESTROY, destroy_buffer, NULL, 0) == GFX_OK);
 	gfx_execution_result_t result = execute_stream(backend, &stream);
 	test_assert(result.code == GFX_ERROR_INVALID_HANDLE && result.opcode == GFX_OP_LL_BUFFER_DESTROY);
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_window_ownership(void)
 {
 	uint8_t             bytes[16384];
 	gfx_stream_t        stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	gfx_backend_t      *backend = make_backend();
+	gfx_backend_sdlgpu_t      *backend = make_backend();
 	const char          title[] = "collision";
 	cmd_window_create_t first   = {.window_id = 1, .swapchain_tex_id = 1, .width = 320, .height = 240, .present_mode = GFX_PRESENT_VSYNC, .title_len = sizeof(title) - 1};
 	cmd_window_create_t second  = first;
@@ -743,7 +749,7 @@ void GfxGpu_test_window_ownership(void)
 	sdl_backend_t *ctx = (sdl_backend_t *)backend;
 	test_assert(find_window(ctx, 1) && !find_window(ctx, 2));
 	test_assert(find_texture(ctx, 1)->owner_window == 1);
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 
 	backend = make_backend();
 	gfx_stream_reset(&stream);
@@ -756,35 +762,51 @@ void GfxGpu_test_window_ownership(void)
 	test_assert(result.code == GFX_ERROR_INVALID_ORDER && result.opcode == GFX_OP_LL_WINDOW_DESTROY);
 	ctx = (sdl_backend_t *)backend;
 	test_assert(find_window(ctx, WINDOW_ID)->pipeline_count == 1);
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_preflight(void)
 {
 	uint8_t        bytes[16384];
 	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	gfx_backend_t *backend = make_backend();
+	gfx_backend_sdlgpu_t *backend = make_backend();
+	gfx_execution_result_t result = gfx_backend_sdlgpu_execute(NULL, NULL, 0);
+	test_assert(result.code == GFX_ERROR_INVALID_ARGUMENT && result.opcode == UINT16_MAX);
+	result = gfx_backend_sdlgpu_execute(backend, NULL, 0);
+	test_assert(result.code == GFX_OK && result.offset == 0 && result.opcode == UINT16_MAX);
 	test_assert(record_setup(&stream) == GFX_OK);
 	cmd_texture_destroy_t unsupported = {.tex_id = 100};
 	uint32_t              offset      = stream.bytes.offset;
 	test_assert(PUSH(&stream, GFX_OP_LL_TEXTURE_DESTROY, unsupported, NULL, 0) == GFX_OK);
-	gfx_execution_result_t result = execute_stream(backend, &stream);
+	result = gfx_backend_sdlgpu_execute(backend, bytes, stream.bytes.offset - 1);
+	test_assert(result.code == GFX_ERROR_TRUNCATED_RECORD && result.offset == offset && result.opcode == GFX_OP_LL_TEXTURE_DESTROY);
+	test_assert(!find_window(backend, WINDOW_ID));
+	result = execute_stream(backend, &stream);
 	test_assert(result.code == GFX_ERROR_UNSUPPORTED_OPCODE && result.offset == offset);
 	test_assert(result.opcode == GFX_OP_LL_TEXTURE_DESTROY);
+	test_assert(!find_window(backend, WINDOW_ID));
+	gfx_stream_reset(&stream);
+	cmd_buffer_destroy_t missing = {.buffer_id = 123};
+	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_DESTROY, missing, NULL, 0) == GFX_OK);
+	offset = stream.bytes.offset;
+	test_assert(PUSH(&stream, GFX_OP_LL_TEXTURE_DESTROY, unsupported, NULL, 0) == GFX_OK);
+	result = execute_stream(backend, &stream);
+	test_assert(result.code == GFX_ERROR_UNSUPPORTED_OPCODE && result.offset == offset && result.opcode == GFX_OP_LL_TEXTURE_DESTROY);
+	test_assert(!backend->failed);
 	gfx_stream_reset(&stream);
 	test_assert(record_setup(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
 	gfx_stream_reset(&stream);
 	test_assert(record_teardown(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_test_frame_failure(void)
 {
 	uint8_t        bytes[16384];
 	gfx_stream_t   stream  = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
-	gfx_backend_t *backend = make_backend();
+	gfx_backend_sdlgpu_t *backend = make_backend();
 	test_assert(record_setup(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
 	gfx_stream_reset(&stream);
@@ -807,7 +829,7 @@ void GfxGpu_test_frame_failure(void)
 	test_assert(record_frame(&stream) == GFX_OK);
 	result = execute_stream(backend, &stream);
 	test_assert(result.code == GFX_ERROR_BACKEND && result.offset == 0);
-	gfx_backend_destroy(backend);
+	gfx_backend_sdlgpu_destroy(backend);
 }
 
 void GfxGpu_setup(void)

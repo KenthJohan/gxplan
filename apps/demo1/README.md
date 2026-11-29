@@ -87,7 +87,7 @@ the null-texture case is also injected.
 
 ## Backend contract
 
-`gfx_backend_t` delegates command execution to backend operations. A stream is
+`gfx_backend_sdlgpu_execute` executes a stream directly. A stream is
 structurally validated before any backend operation, then every opcode is
 checked for backend support before any record is executed. Complete records
 with Tier 1 opcodes `0x80–0xFF` are rejected during structural validation with
@@ -100,8 +100,8 @@ current prototype, the producer owns the byte stream and must keep it
 unchanged until execution returns; inline payload data is copied into SDL
 resources or transfer buffers before the call returns.
 Current records may be unaligned and are read using `memcpy`, not casts to
-command-structure pointers; see the project goal for the intended ABI. An
-optional backend `end_stream` hook flushes deferred work after all records
+command-structure pointers; see the project goal for the intended ABI. A
+backend stream-end flush submits deferred work after all records
 have succeeded; it is not called after preflight or command failures.
 
 Semantic and GPU errors stop at the failing command, with the byte offset,

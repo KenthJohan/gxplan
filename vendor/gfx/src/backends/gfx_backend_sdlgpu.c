@@ -45,8 +45,7 @@ typedef struct {
 	uint32_t                 stride;
 } gpu_pipeline_t;
 
-typedef struct {
-	gfx_backend_t         base;
+typedef struct gfx_backend_sdlgpu {
 	SDL_GPUDevice        *device;
 	gpu_window_t          windows[GFX_BACKEND_SDLGPU_MAX_HANDLES];
 	gpu_texture_t         textures[GFX_BACKEND_SDLGPU_MAX_HANDLES];
@@ -138,9 +137,8 @@ static gfx_result_t flush_uploads(sdl_backend_t *ctx)
 	return GFX_OK;
 }
 
-static int supports(gfx_backend_t *backend, uint16_t op)
+static int supports(uint16_t op)
 {
-	(void)backend;
 	switch (op) {
 	case GFX_OP_LL_NOP:
 	case GFX_OP_LL_WINDOW_CREATE:
@@ -533,10 +531,8 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 #undef READ
 }
 
-static gfx_result_t execute(gfx_backend_t *backend, uint16_t op, const void *record, uint32_t size, uint32_t *skipped_frames, const char **message)
+static gfx_result_t execute(sdl_backend_t *ctx, uint16_t op, const void *record, uint32_t *skipped_frames, const char **message)
 {
-	sdl_backend_t *ctx = (sdl_backend_t *)backend;
-	(void)size;
 	if (ctx->failed) {
 		*message = "backend is unusable after an execution failure";
 		return GFX_ERROR_BACKEND;
@@ -573,9 +569,8 @@ static gfx_result_t execute(gfx_backend_t *backend, uint16_t op, const void *rec
 	return result;
 }
 
-static gfx_result_t end_stream(gfx_backend_t *backend, const char **message)
+static gfx_result_t end_stream(sdl_backend_t *ctx, const char **message)
 {
-	sdl_backend_t *ctx = (sdl_backend_t *)backend;
 	if (ctx->failed) {
 		*message = "backend is unusable after an execution failure";
 		return GFX_ERROR_BACKEND;
@@ -588,9 +583,62 @@ static gfx_result_t end_stream(gfx_backend_t *backend, const char **message)
 	return result;
 }
 
-static void destroy(gfx_backend_t *backend)
+gfx_execution_result_t gfx_backend_sdlgpu_execute(gfx_backend_sdlgpu_t *backend, const void *stream, uint32_t size)
 {
-	sdl_backend_t *ctx = (sdl_backend_t *)backend;
+	gfx_execution_result_t result = {.code = GFX_OK, .opcode = UINT16_MAX};
+	if (!backend) {
+		result.code = GFX_ERROR_INVALID_ARGUMENT;
+		return result;
+	}
+	gfx_validation_result_t validation = gfx_validate_stream(stream, size);
+	if (validation.code != GFX_OK) {
+		result.code = validation.code;
+		result.offset = validation.offset;
+		result.opcode = validation.opcode;
+		return result;
+	}
+	gfx_cmd_iter_t iter = gfx_cmd_iter(stream, size);
+	gfx_cmd_view_t cmd;
+	while (gfx_cmd_next(&iter, &cmd)) {
+		if (!supports(cmd.header.opcode)) {
+			result.code = GFX_ERROR_UNSUPPORTED_OPCODE;
+			result.offset = cmd.offset;
+			result.opcode = cmd.header.opcode;
+			return result;
+		}
+	}
+	iter = gfx_cmd_iter(stream, size);
+	while (gfx_cmd_next(&iter, &cmd)) {
+		result.code = execute(backend, cmd.header.opcode, cmd.bytes, &result.skipped_frames, &result.message);
+		if (result.code != GFX_OK) {
+			result.offset = cmd.offset;
+			result.opcode = cmd.header.opcode;
+			return result;
+		}
+	}
+	result.offset = size;
+	result.code = end_stream(backend, &result.message);
+	return result;
+}
+
+gfx_compiled_execution_result_t gfx_backend_sdlgpu_execute_compiled(gfx_backend_sdlgpu_t *backend, const gfx_compiled_stream_t *compiled)
+{
+	gfx_validation_result_t validation = gfx_compiled_validate(compiled);
+	if (validation.code != GFX_OK) {
+		gfx_compiled_execution_result_t result = {
+			.execution = {.code = validation.code, .offset = validation.offset, .opcode = validation.opcode},
+			.input_offset = UINT32_MAX, .input_opcode = UINT16_MAX
+		};
+		return result;
+	}
+	return gfx_compiled_map_result(compiled, gfx_backend_sdlgpu_execute(backend, compiled->bytes, compiled->size));
+}
+
+void gfx_backend_sdlgpu_destroy(gfx_backend_sdlgpu_t *backend)
+{
+	if (!backend)
+		return;
+	sdl_backend_t *ctx = backend;
 	if (!SDL_WaitForGPUIdle(ctx->device))
 		SDL_LogError(SDL_LOG_CATEGORY_GPU, "GPU wait failed: %s", SDL_GetError());
 	for (uint32_t i = 1; i < GFX_BACKEND_SDLGPU_MAX_HANDLES; i++) {
@@ -610,22 +658,20 @@ static void destroy(gfx_backend_t *backend)
 	SDL_free(ctx);
 }
 
-gfx_backend_t *gfx_backend_sdlgpu_create(const char **error)
+gfx_backend_sdlgpu_t *gfx_backend_sdlgpu_create(const char **error)
 {
-	static const gfx_backend_ops_t ops = {.supports = supports, .execute = execute, .destroy = destroy, .end_stream = end_stream};
-	sdl_backend_t                 *ctx = SDL_calloc(1, sizeof(*ctx));
+	sdl_backend_t *ctx = SDL_calloc(1, sizeof(*ctx));
 	if (!ctx) {
 		if (error)
 			*error = "out of memory";
 		return NULL;
 	}
-	ctx->base.ops = &ops;
-	ctx->device   = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, "vulkan");
+	ctx->device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, "vulkan");
 	if (!ctx->device) {
 		if (error)
 			*error = SDL_GetError();
 		SDL_free(ctx);
 		return NULL;
 	}
-	return &ctx->base;
+	return ctx;
 }

@@ -1,9 +1,15 @@
 #ifndef GFX_BACKEND_SDLGPU_H
 #define GFX_BACKEND_SDLGPU_H
 
-#include "gfx_backend.h"
+#include "gfx_tier1.h"
 
-/** @file SDL GPU backend creation. */
+/** @file SDL GPU backend. */
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct gfx_backend_sdlgpu gfx_backend_sdlgpu_t;
 
 /** Maximum SDL GPU handle value capacity. */
 #define GFX_BACKEND_SDLGPU_MAX_HANDLES 2048u
@@ -15,6 +21,22 @@
  *       Handle zero is reserved; valid handles are 1 through
  *       GFX_BACKEND_SDLGPU_MAX_HANDLES-1.
  */
-gfx_backend_t *gfx_backend_sdlgpu_create(const char **error);
+gfx_backend_sdlgpu_t *gfx_backend_sdlgpu_create(const char **error);
+
+/** Validate and preflight the complete stream before executing any record.
+ * Runtime failures retain earlier effects; the input must remain unchanged.
+ * A stream-end flush failure reports size and UINT16_MAX.
+ */
+gfx_execution_result_t gfx_backend_sdlgpu_execute(gfx_backend_sdlgpu_t *backend, const void *stream, uint32_t size);
+
+/** Validate and execute a compiled stream and map failures to Tier 1 input. */
+gfx_compiled_execution_result_t gfx_backend_sdlgpu_execute_compiled(gfx_backend_sdlgpu_t *backend, const gfx_compiled_stream_t *compiled);
+
+/** Destroy the backend and its resources. NULL is accepted. */
+void gfx_backend_sdlgpu_destroy(gfx_backend_sdlgpu_t *backend);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

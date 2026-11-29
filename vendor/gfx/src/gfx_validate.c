@@ -213,50 +213,34 @@ gfx_result_t gfx_command_transition(uint16_t opcode, const void *cmd, gfx_stream
 
 gfx_validation_result_t gfx_validate_stream(const void *cmd_stream, uint32_t stream_bytes)
 {
-	const uint8_t     *bytes        = cmd_stream;
-	uint32_t           offset       = 0;
+	gfx_cmd_iter_t     iter         = gfx_cmd_iter(cmd_stream, stream_bytes);
+	gfx_cmd_view_t     cmd;
 	gfx_handle_t       frame_window = GFX_NULL_HANDLE;
 	gfx_stream_state_t state        = GFX_STREAM_OUTSIDE_FRAME;
 
-	if (!bytes && stream_bytes) {
-		return validation_result(GFX_ERROR_NULL_STREAM, 0, UINT16_MAX);
-	}
-
-	while (offset < stream_bytes) {
-		gfx_cmd_header_t header;
+	while (gfx_cmd_next(&iter, &cmd)) {
 		uint32_t         fixed_size;
 		uint64_t         payload_size;
 		gfx_result_t     code;
-		uint32_t         remaining = stream_bytes - offset;
-		if (remaining < sizeof(header)) {
-			return validation_result(GFX_ERROR_TRUNCATED_HEADER, offset, UINT16_MAX);
-		}
-		memcpy(&header, bytes + offset, sizeof(header));
-		if (header.byte_size < sizeof(header) || (header.byte_size & 3u)) {
-			return validation_result(GFX_ERROR_INVALID_RECORD_SIZE, offset, header.opcode);
-		}
-		if (header.byte_size > remaining) {
-			return validation_result(GFX_ERROR_TRUNCATED_RECORD, offset, header.opcode);
-		}
-		code = gfx_command_layout(header.opcode, bytes + offset, header.byte_size, &fixed_size, &payload_size);
+		code = gfx_command_layout(cmd.header.opcode, cmd.bytes, cmd.header.byte_size, &fixed_size, &payload_size);
 		if (code != GFX_OK) {
-			return validation_result(code, offset, header.opcode);
+			return validation_result(code, cmd.offset, cmd.header.opcode);
 		}
-		if ((uint64_t)fixed_size + ((payload_size + 3u) & ~(uint64_t)3u) != header.byte_size) {
-			return validation_result(GFX_ERROR_INVALID_PAYLOAD_SIZE, offset, header.opcode);
+		if ((uint64_t)fixed_size + ((payload_size + 3u) & ~(uint64_t)3u) != cmd.header.byte_size) {
+			return validation_result(GFX_ERROR_INVALID_PAYLOAD_SIZE, cmd.offset, cmd.header.opcode);
 		}
-		code = gfx_command_transition(header.opcode, bytes + offset, &state, &frame_window);
+		code = gfx_command_transition(cmd.header.opcode, cmd.bytes, &state, &frame_window);
 		if (code != GFX_OK) {
-			return validation_result(code, offset, header.opcode);
+			return validation_result(code, cmd.offset, cmd.header.opcode);
 		}
-		offset += header.byte_size;
 	}
-
+	if (iter.result.code != GFX_OK)
+		return iter.result;
 	if (state == GFX_STREAM_IN_PASS) {
-		return validation_result(GFX_ERROR_INCOMPLETE_PASS, offset, UINT16_MAX);
+		return validation_result(GFX_ERROR_INCOMPLETE_PASS, iter.offset, UINT16_MAX);
 	}
 	if (state == GFX_STREAM_IN_FRAME) {
-		return validation_result(GFX_ERROR_INCOMPLETE_FRAME, offset, UINT16_MAX);
+		return validation_result(GFX_ERROR_INCOMPLETE_FRAME, iter.offset, UINT16_MAX);
 	}
-	return validation_result(GFX_OK, offset, UINT16_MAX);
+	return validation_result(GFX_OK, iter.offset, UINT16_MAX);
 }

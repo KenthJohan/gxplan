@@ -10,7 +10,7 @@
         "testsuites": [{
             "id": "GfxValidator",
             "testcases": [
-                "test_execute_preflight",
+                "test_iterator",
                 "test_tier1_preflight",
                 "test_boundaries",
                 "test_bytebuf_append",
