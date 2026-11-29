@@ -26,7 +26,7 @@ An implementation MUST NOT claim support for an opcode unless it satisfies the s
 
 ## 3. Terms
 
-- **Record**: one command plus its optional variable payload, padded to a four-byte size.
+- **Record**: a fixed-size command, or a data definition followed by its bytes and padding, with a four-byte-aligned size.
 - **Stream**: zero or more serialized records with no unrecorded gaps.
 - **Tier 2**: executable low-level command stream.
 - **Tier 1**: validated high-level input that lowers into a Tier 2 stream.
@@ -44,18 +44,43 @@ While an API call is using external input, output, payload, or compiled-stream s
 
 A conformance implementation SHOULD detect overlap and invalid capacity, but MUST NOT depend on unspecified behavior when overlap rules are violated.
 
-A failed single-record append MUST change neither stream bytes nor the buffer offset. A multi-record append MUST stop at the first failure and retain any earlier successfully appended records. Callers MUST check append results and MUST NOT submit a stream after an append failure: an incomplete prefix can itself be valid.
+Each raw byte-buffer append is atomic. A record assembled from multiple appends
+is not atomic: callers MUST check each result and discard the recording after
+any failure, since an incomplete prefix can itself be valid. Callers initialize
+record headers, exact sizes, data bytes, and padding. Setting the buffer offset
+to zero logically discards its previous records.
 
-The fixed command's header supplies the opcode and flags for recording and
-validation. The serializer computes the serialized byte size from the fixed
-command and padded variable payload; the input header's byte size is ignored.
+The caller supplies a non-overlapping scratch table, indexed directly by data
+ID, to validation, compilation, and execution. Each entry holds a pointer, an
+exact byte length, and a defined marker. ID zero is reserved; a nonzero ID
+MUST be less than the table capacity. A zero-capacity table is valid for a
+stream with no definitions or references. Validation clears the table, fills
+it in a single forward pass, and rejects duplicate or out-of-range definitions
+and undefined or forward references. Scratch is not a persistent data store.
+The stream and table MUST remain unchanged while the operation uses them;
+table entries MUST NOT be used after the operation returns or fails.
 
-Serialization does not check command layout or lifecycle ordering. Validation
-of the completed stream MUST precede compilation or execution. Setting the
-buffer offset to zero logically discards its previous records.
-Callers MUST supply exactly the payload length declared by each command.
-Validation compares padded record sizes and cannot distinguish missing payload
-bytes from zero padding when the resulting padded size is unchanged.
+Data definitions are inert and MAY occur anywhere, including in passes. Each
+definition's flags MUST be zero and its exact length excludes padding. Consumers reference whole data
+records, which MAY be reused in the same stream. A data definition precedes
+every use. Validation of the completed stream MUST precede compilation or
+execution; successful preflight's table is reused during execution.
+
+All data-bearing consumer fields require a nonzero data ID, even when the data
+is empty. `LL_WINDOW_CREATE` references UTF-8 title bytes; `LL_BUFFER_UPLOAD`,
+`LL_TEXTURE_UPLOAD`, and `LL_BIND_UNIFORM` reference their input bytes;
+`LL_SHADER_CREATE` references separate shader code and entry-point records;
+`LL_PIPELINE_CREATE` references vertex-attribute bytes whose length MUST equal
+`attr_count * sizeof(gfx_vertex_attr_t)`. Window title, shader entry-point, and
+uniform data lengths MUST fit in 16 bits. Backend-specific checks such as a
+nonempty shader entry point and valid buffer upload size still apply.
+
+ID zero, duplicate IDs, and missing or forward references fail with
+`GFX_ERROR_INVALID_HANDLE`. An ID greater than or equal to scratch capacity
+fails with `GFX_ERROR_CAPACITY_EXCEEDED`. A NULL table with nonzero capacity
+fails with `GFX_ERROR_INVALID_ARGUMENT`. These errors report the current
+record's offset and opcode, except invalid table arguments, which report offset
+zero and `UINT16_MAX`.
 
 Compilation MUST reset the supplied output before use and MUST publish an output, source map, and descriptor only on success. On failure:
 
@@ -108,7 +133,11 @@ aligned_size = (fixed_size + variable_payload_size + 3) & ~3
 aligned_size <= UINT32_MAX
 ```
 
-The calculation MUST be performed without overflow. The fixed command size MUST equal the known layout size. Variable payload size MUST equal the layout-derived payload size. Padding bytes have no defined value.
+The calculation MUST be performed without overflow. All commands except data
+definitions have exactly their fixed layout size. Data definitions contain the
+declared number of bytes and four-byte padding; padding bytes have no defined
+value. Callers MUST supply all declared data bytes: padding cannot prove whether
+the caller actually supplied a particular byte.
 
 A record with an unrecognized opcode MUST fail structural validation with `GFX_ERROR_UNKNOWN_OPCODE` in Tier 2 validation.
 
@@ -143,7 +172,7 @@ The initial state MUST be `OUTSIDE_FRAME`.
 2. `LL_PASS_END` MUST be in `IN_PASS`.
 3. State and draw commands MUST execute only while `IN_PASS`.
 4. Window and resource commands MUST NOT execute while `IN_PASS`.
-5. `LL_NOP` MUST NOT change frame or pass state.
+5. `LL_NOP` and `LL_DATA` MUST NOT change frame or pass state.
 
 State and draw commands include viewport, scissor, pipeline binding, buffer binding, uniform/texture binding, and non-indexed/indexed draw commands.
 
@@ -168,7 +197,7 @@ Structural validation MUST perform these checks in order:
 3. Record size and alignment.
 4. Record completeness.
 5. Known opcode and fixed layout.
-6. Variable payload layout.
+6. Data record layout and data ID definitions and references.
 7. Frame/pass ordering.
 8. Complete final lifecycle state.
 
@@ -286,7 +315,7 @@ Resource and window operations MUST remain outside frames. Tier 1 is more restri
 
 A raw low-level pass MUST be treated as a complete low-level pass block. A high-level pass MUST NOT be nested in or mixed with a raw low-level pass.
 
-Known low-level records MAY appear outside both pass kinds, subject to the Tier 1 frame restriction above and Tier 2 ordering and payload rules.
+Known low-level records MAY appear outside both pass kinds, subject to the Tier 1 frame restriction above and Tier 2 ordering and data rules. `LL_DATA` MAY appear anywhere without changing pass state.
 
 Unknown Tier 1 opcodes, or Tier 1 payload formats not adopted by the conformance profile, MUST be unsupported.
 
@@ -390,7 +419,7 @@ The **portable rendering baseline v1** is an optional profile in addition to the
 
 The profile applies to configurations capable of creating a device that accepts Vulkan-targeted SPIR-V 1.0, a presentation window, and an available drawable. It does not require SPIR-V translation or support on other platforms. Device creation, window-system errors, device loss, and allocation failures remain possible and MUST be reported as failures, not treated as conformance passes. A skipped drawable is subject to section 9 and does not provide rendering-result evidence.
 
-The required Tier 2 commands are `LL_NOP`, `LL_WINDOW_CREATE`, `LL_WINDOW_DESTROY`, `LL_FRAME_BEGIN`, `LL_FRAME_END`, `LL_BUFFER_CREATE`, `LL_BUFFER_UPLOAD`, `LL_BUFFER_DESTROY`, `LL_SHADER_CREATE`, `LL_SHADER_DESTROY`, `LL_PIPELINE_CREATE`, `LL_PIPELINE_DESTROY`, `LL_PASS_BEGIN`, `LL_PASS_END`, `LL_BIND_PIPELINE`, `LL_BIND_VBUFFER`, and `LL_DRAW`. All required command flags are zero. The backend MUST also execute streams generated by the section 12 Tier 1 lowering for these operations. Opcode preflight alone does not advertise individual formats, limits, or this profile.
+The required Tier 2 commands are `LL_NOP`, `LL_DATA`, `LL_WINDOW_CREATE`, `LL_WINDOW_DESTROY`, `LL_FRAME_BEGIN`, `LL_FRAME_END`, `LL_BUFFER_CREATE`, `LL_BUFFER_UPLOAD`, `LL_BUFFER_DESTROY`, `LL_SHADER_CREATE`, `LL_SHADER_DESTROY`, `LL_PIPELINE_CREATE`, `LL_PIPELINE_DESTROY`, `LL_PASS_BEGIN`, `LL_PASS_END`, `LL_BIND_PIPELINE`, `LL_BIND_VBUFFER`, and `LL_DRAW`. All required command flags are zero. The backend MUST also execute streams generated by the section 12 Tier 1 lowering for these operations. Opcode preflight alone does not advertise individual formats, limits, or this profile.
 
 The following minimums are required simultaneously; backends MAY support more. A value beyond a minimum is not necessarily invalid.
 

@@ -30,6 +30,9 @@ typedef enum {
 	GFX_OP_LL_FRAME_BEGIN = 0x04, ///< Begin a frame.
 	GFX_OP_LL_FRAME_END = 0x05, ///< End a frame.
 
+	/** @name Stream data */
+	GFX_OP_LL_DATA = 0x06, ///< Define stream-local data for later commands.
+
 	/** @name Resource management */
 	GFX_OP_LL_BUFFER_CREATE = 0x10, ///< Create a GPU buffer.
 	GFX_OP_LL_BUFFER_UPLOAD = 0x11, ///< Upload bytes to a GPU buffer.
@@ -62,7 +65,7 @@ typedef enum {
 typedef struct {
 	uint16_t opcode; ///< Command opcode; zero is GFX_OP_LL_NOP, not an unset value.
 	uint16_t flags; ///< Opcode-specific flags.
-	uint32_t byte_size; ///< Total record size; computed by the recorder.
+	uint32_t byte_size; ///< Total record size, including padding.
 } gfx_cmd_header_t;
 
 /** Vertex pipeline attribute layout entry. */

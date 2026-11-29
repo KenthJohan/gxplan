@@ -14,7 +14,8 @@ bake run apps/demo2
 
 The program records a shared vertex layout and two pipeline descriptions,
 followed by a low-level frame boundary around one proposed pass, two logical
-data definitions, and four draws. It prints the records in submission order:
+data definitions, and four draws. It prints the proposal records in submission
+order; the raw `GFX_OP_LL_DATA` definitions are not printed separately:
 
 ```text
 HL_CREATE_VERTEX_LAYOUT color = { stride, position: float2, color: float3 }
@@ -31,15 +32,18 @@ HL_DRAW_PACKET      { data: red, pipeline: opaque, category: ordered }
 FRAME_END
 ```
 
-The layout record carries the stride and attribute descriptions once. Pipeline
-and data records reference its ID; data records carry the actual vertex bytes
-inline, while draws refer to data IDs rather than physical buffers or offsets.
-The illustrative values describe red and blue triangles.
+The layout record carries the stride and an attribute-data ID. The attributes,
+red vertices, and blue vertices are each defined by a `GFX_OP_LL_DATA` record;
+the proposal records refer to those stream-local IDs instead of carrying
+payload bytes inline. Pipeline and data records reference the layout ID, while
+draws refer to data IDs rather than physical buffers or offsets. The
+illustrative values describe red and blue triangles.
 
 In this sketch, layout and pipeline definitions precede their uses in the
-stream, data IDs are unique within the frame, and data values are immutable.
-The raw writer copies each payload into the stream when recorded, so the
-caller's source bytes may be reused afterward. The layout does not prescribe
+stream, data IDs are nonzero and unique within the stream, and data values are
+immutable. The checked byte-buffer writer copies each raw payload into the
+stream when recorded, so the caller's source bytes may be reused afterward.
+The layout does not prescribe
 GPU storage. A future compiler might pack both values into one buffer and
 upload them together while preserving draw order, but that is not implemented.
 
@@ -80,10 +84,10 @@ recorded output; a future compiler could reverse them, but this demo does not.
 
 No window, buffer, shader, or pipeline is actually created. There is no Tier 1
 compiler, sorting, graphics backend, or rendering in this example.
-The existing Tier 2 validator rejects the first high-level packet as unsupported;
-the demo checks and prints that result. The unsafe stream writer is used only
-to sketch records that the checked writer cannot yet accept. Do not send this
-stream to a backend.
+The existing Tier 2 validator rejects the first high-level packet as
+unsupported; the demo checks and prints that result. The stream includes raw
+data definitions but remains a local proposal and must not be sent to a
+backend.
 
 The protocol sketch treats the data bytes as opaque and describes no meshes,
 materials, cameras, or scene objects. The example preserves submission order

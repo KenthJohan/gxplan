@@ -17,6 +17,9 @@ gfx_result_t gfx_command_layout(uint16_t opcode, const void *cmd, uint32_t avail
 	case GFX_OP_LL_NOP:
 		fixed_size = sizeof(gfx_cmd_header_t);
 		break;
+	case GFX_OP_LL_DATA:
+		fixed_size = sizeof(cmd_data_t);
+		break;
 	case GFX_OP_LL_WINDOW_CREATE:
 		fixed_size = sizeof(cmd_window_create_t);
 		break;
@@ -104,40 +107,10 @@ gfx_result_t gfx_command_layout(uint16_t opcode, const void *cmd, uint32_t avail
 	}
 
 	switch (opcode) {
-	case GFX_OP_LL_WINDOW_CREATE: {
-		cmd_window_create_t value;
+	case GFX_OP_LL_DATA: {
+		cmd_data_t value;
 		memcpy(&value, cmd, sizeof(value));
-		payload_size = value.title_len;
-		break;
-	}
-	case GFX_OP_LL_BUFFER_UPLOAD: {
-		cmd_buffer_upload_t value;
-		memcpy(&value, cmd, sizeof(value));
-		payload_size = value.data_size;
-		break;
-	}
-	case GFX_OP_LL_TEXTURE_UPLOAD: {
-		cmd_texture_upload_t value;
-		memcpy(&value, cmd, sizeof(value));
-		payload_size = value.data_size;
-		break;
-	}
-	case GFX_OP_LL_SHADER_CREATE: {
-		cmd_shader_create_t value;
-		memcpy(&value, cmd, sizeof(value));
-		payload_size = (uint64_t)value.code_size + value.entrypoint_len;
-		break;
-	}
-	case GFX_OP_LL_PIPELINE_CREATE: {
-		cmd_pipeline_create_t value;
-		memcpy(&value, cmd, sizeof(value));
-		payload_size = (uint64_t)value.attr_count * sizeof(gfx_vertex_attr_t);
-		break;
-	}
-	case GFX_OP_LL_BIND_UNIFORM: {
-		cmd_bind_uniform_t value;
-		memcpy(&value, cmd, sizeof(value));
-		payload_size = value.data_size;
+		payload_size = value.size;
 		break;
 	}
 	default:
@@ -149,10 +122,104 @@ gfx_result_t gfx_command_layout(uint16_t opcode, const void *cmd, uint32_t avail
 	return GFX_OK;
 }
 
+gfx_result_t gfx_data_table_reset(gfx_data_table_t table)
+{
+	if (!table.entries && table.capacity)
+		return GFX_ERROR_INVALID_ARGUMENT;
+#if SIZE_MAX < UINT64_MAX
+	if ((uint64_t)table.capacity * sizeof(*table.entries) > SIZE_MAX)
+		return GFX_ERROR_SIZE_OVERFLOW;
+#endif
+	if (table.capacity)
+		memset(table.entries, 0, (size_t)table.capacity * sizeof(*table.entries));
+	return GFX_OK;
+}
+
+static gfx_result_t require_data(gfx_data_table_t table, uint32_t id)
+{
+	if (!id)
+		return GFX_ERROR_INVALID_HANDLE;
+	if (id >= table.capacity)
+		return GFX_ERROR_CAPACITY_EXCEEDED;
+	return table.entries[id].defined ? GFX_OK : GFX_ERROR_INVALID_HANDLE;
+}
+
+gfx_result_t gfx_data_record_validate(gfx_data_table_t table, uint16_t opcode, const uint8_t *record)
+{
+	uint32_t id = 0;
+	switch (opcode) {
+	case GFX_OP_LL_DATA: {
+		cmd_data_t value;
+		memcpy(&value, record, sizeof(value));
+		if (value.header.flags)
+			return GFX_ERROR_UNSUPPORTED_VALUE;
+		if (!value.id)
+			return GFX_ERROR_INVALID_HANDLE;
+		if (value.id >= table.capacity)
+			return GFX_ERROR_CAPACITY_EXCEEDED;
+		if (table.entries[value.id].defined)
+			return GFX_ERROR_INVALID_HANDLE;
+		table.entries[value.id] = (gfx_data_entry_t){record + sizeof(value), value.size, true};
+		return GFX_OK;
+	}
+	case GFX_OP_LL_WINDOW_CREATE: {
+		cmd_window_create_t value;
+		memcpy(&value, record, sizeof(value));
+		gfx_result_t code = require_data(table, value.title_data_id);
+		if (code != GFX_OK)
+			return code;
+		return table.entries[value.title_data_id].size <= UINT16_MAX ? GFX_OK : GFX_ERROR_INVALID_PAYLOAD_SIZE;
+	}
+	case GFX_OP_LL_BUFFER_UPLOAD: {
+		cmd_buffer_upload_t value;
+		memcpy(&value, record, sizeof(value));
+		id = value.data_id;
+		break;
+	}
+	case GFX_OP_LL_TEXTURE_UPLOAD: {
+		cmd_texture_upload_t value;
+		memcpy(&value, record, sizeof(value));
+		id = value.data_id;
+		break;
+	}
+	case GFX_OP_LL_SHADER_CREATE: {
+		cmd_shader_create_t value;
+		memcpy(&value, record, sizeof(value));
+		gfx_result_t code = require_data(table, value.code_data_id);
+		if (code != GFX_OK)
+			return code;
+		code = require_data(table, value.entrypoint_data_id);
+		if (code != GFX_OK)
+			return code;
+		return table.entries[value.entrypoint_data_id].size <= UINT16_MAX ? GFX_OK : GFX_ERROR_INVALID_PAYLOAD_SIZE;
+	}
+	case GFX_OP_LL_PIPELINE_CREATE: {
+		cmd_pipeline_create_t value;
+		memcpy(&value, record, sizeof(value));
+		gfx_result_t code = require_data(table, value.attrs_data_id);
+		if (code != GFX_OK)
+			return code;
+		return table.entries[value.attrs_data_id].size == (uint32_t)value.attr_count * sizeof(gfx_vertex_attr_t) ? GFX_OK : GFX_ERROR_INVALID_PAYLOAD_SIZE;
+	}
+	case GFX_OP_LL_BIND_UNIFORM: {
+		cmd_bind_uniform_t value;
+		memcpy(&value, record, sizeof(value));
+		gfx_result_t code = require_data(table, value.data_id);
+		if (code != GFX_OK)
+			return code;
+		return table.entries[value.data_id].size <= UINT16_MAX ? GFX_OK : GFX_ERROR_INVALID_PAYLOAD_SIZE;
+	}
+	default:
+		return GFX_OK;
+	}
+	return require_data(table, id);
+}
+
 gfx_result_t gfx_command_transition(uint16_t opcode, const void *cmd, gfx_stream_state_t *state, gfx_handle_t *frame_window)
 {
 	switch (opcode) {
 	case GFX_OP_LL_NOP:
+	case GFX_OP_LL_DATA:
 		break;
 	case GFX_OP_LL_FRAME_BEGIN: {
 		cmd_frame_t value;
@@ -211,12 +278,17 @@ gfx_result_t gfx_command_transition(uint16_t opcode, const void *cmd, gfx_stream
 	return GFX_OK;
 }
 
-gfx_validation_result_t gfx_validate_stream(const void *cmd_stream, uint32_t stream_bytes)
+gfx_validation_result_t gfx_validate_stream(const void *cmd_stream, uint32_t stream_bytes, gfx_data_table_t table)
 {
 	gfx_cmd_iter_t     iter         = gfx_cmd_iter(cmd_stream, stream_bytes);
 	gfx_cmd_view_t     cmd;
 	gfx_handle_t       frame_window = GFX_NULL_HANDLE;
 	gfx_stream_state_t state        = GFX_STREAM_OUTSIDE_FRAME;
+	if (iter.result.code != GFX_OK)
+		return iter.result;
+	gfx_result_t reset = gfx_data_table_reset(table);
+	if (reset != GFX_OK)
+		return validation_result(reset, 0, UINT16_MAX);
 
 	while (gfx_cmd_next(&iter, &cmd)) {
 		uint32_t         fixed_size;
@@ -229,6 +301,9 @@ gfx_validation_result_t gfx_validate_stream(const void *cmd_stream, uint32_t str
 		if ((uint64_t)fixed_size + ((payload_size + 3u) & ~(uint64_t)3u) != cmd.header.byte_size) {
 			return validation_result(GFX_ERROR_INVALID_PAYLOAD_SIZE, cmd.offset, cmd.header.opcode);
 		}
+		code = gfx_data_record_validate(table, cmd.header.opcode, cmd.bytes);
+		if (code != GFX_OK)
+			return validation_result(code, cmd.offset, cmd.header.opcode);
 		code = gfx_command_transition(cmd.header.opcode, cmd.bytes, &state, &frame_window);
 		if (code != GFX_OK) {
 			return validation_result(code, cmd.offset, cmd.header.opcode);

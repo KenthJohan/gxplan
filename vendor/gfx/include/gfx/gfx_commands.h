@@ -3,6 +3,7 @@
 
 #include "gfx_opcodes.h"
 #include "gfx_result.h"
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,13 +14,12 @@ extern "C" {
  * Commands are authored and pushed from C. The current in-process byte stream
  * is an implementation detail, not a stable binary or wire command format.
  *
- * A record consists of its fixed command struct followed by its payload,
- * padded to four bytes. header.byte_size includes the header and padding.
- * WINDOW_CREATE carries title_len bytes; BUFFER_UPLOAD, TEXTURE_UPLOAD,
- * SHADER_CREATE and BIND_UNIFORM carry data_size, data_size, code_size plus
- * entrypoint_len, and data_size bytes respectively. A shader payload contains
- * code followed by a non-NUL-terminated entry point. PIPELINE_CREATE carries
- * attr_count gfx_vertex_attr_t values. All other commands have no payload.
+ * Data records carry bytes and padding. All other commands have fixed layouts
+ * and refer to previously defined stream-local data by ID.
+ *
+ * Data IDs are nonzero and unique within the stream; consumers must refer to
+ * previously defined IDs. Data records may appear anywhere and may be reused.
+ * All consumer fields require an ID, including when the data has zero bytes.
  *
  * Each stream must contain complete frames and passes. Passes are nested in
  * frames, rendering state and draw commands are confined to passes, and
@@ -27,6 +27,26 @@ extern "C" {
  * must refer to the same window as frame begin. Streams can contain setup
  * commands and multiple complete frames.
  */
+
+/** Data definition followed by size bytes and four-byte padding. */
+typedef struct {
+	gfx_cmd_header_t header; ///< Byte size includes this structure, data and padding.
+	uint32_t id; ///< Nonzero stream-local identifier.
+	uint32_t size; ///< Exact data length, excluding padding.
+} cmd_data_t;
+
+/** Caller-owned scratch entry populated during validation. */
+typedef struct {
+	const uint8_t *bytes; ///< Data bytes within the validated stream.
+	uint32_t size; ///< Exact data length.
+	bool defined; ///< True when this ID has been defined, including empty data.
+} gfx_data_entry_t;
+
+/** Scratch storage indexed by data ID; entry zero is reserved. */
+typedef struct {
+	gfx_data_entry_t *entries; ///< Caller-owned entries; may be NULL if capacity is zero.
+	uint32_t capacity; ///< Number of entries; IDs must be less than capacity.
+} gfx_data_table_t;
 
 /** Payload for GFX_OP_LL_WINDOW_CREATE. */
 typedef struct {
@@ -37,7 +57,8 @@ typedef struct {
 	uint16_t         height; ///< Logical window height.
 	uint8_t          present_mode; ///< gfx_present_mode_t value.
 	uint8_t          window_flags; ///< gfx_window_flags_t value.
-	uint16_t         title_len; ///< UTF-8 title length in bytes.
+	uint16_t         _pad;
+	uint32_t         title_data_id; ///< UTF-8 title data ID.
 } cmd_window_create_t;
 
 /** Payload for GFX_OP_LL_WINDOW_RESIZE. */
@@ -73,7 +94,7 @@ typedef struct {
 	gfx_cmd_header_t header; ///< Common command record header.
 	gfx_handle_t     buffer_id; ///< Destination buffer handle.
 	uint32_t         dst_offset; ///< Destination byte offset.
-	uint32_t         data_size; ///< Variable payload size in bytes.
+	uint32_t         data_id; ///< Upload data ID.
 } cmd_buffer_upload_t;
 
 /** Payload for GFX_OP_LL_BUFFER_DESTROY. */
@@ -101,7 +122,7 @@ typedef struct {
 	uint16_t         y; ///< Destination Y offset.
 	uint16_t         width; ///< Uploaded region width.
 	uint16_t         height; ///< Uploaded region height.
-	uint32_t         data_size; ///< Variable payload size in bytes.
+	uint32_t         data_id; ///< Upload data ID.
 } cmd_texture_upload_t;
 
 /** Payload for GFX_OP_LL_TEXTURE_DESTROY. */
@@ -116,8 +137,9 @@ typedef struct {
 	gfx_handle_t     shader_id; ///< Shader handle.
 	uint8_t          stage; ///< gfx_shader_stage_t value.
 	uint8_t          format; ///< gfx_shader_format_t value.
-	uint16_t         entrypoint_len; ///< Entrypoint name length in bytes.
-	uint32_t         code_size; ///< Shader bytecode size in bytes.
+	uint16_t         _pad;
+	uint32_t         code_data_id; ///< Shader bytecode data ID.
+	uint32_t         entrypoint_data_id; ///< Entrypoint name data ID.
 	uint32_t         sampler_count; ///< Declared sampler resource count.
 	uint32_t         storage_texture_count; ///< Declared storage texture count.
 	uint32_t         storage_buffer_count; ///< Declared storage buffer count.
@@ -144,6 +166,7 @@ typedef struct {
 	uint8_t          depth_test; ///< gfx_depth_mode_t value.
 	uint8_t          blend_mode; ///< gfx_blend_mode_t value.
 	uint8_t          _pad; ///< Reserved padding.
+	uint32_t         attrs_data_id; ///< Vertex attribute data ID.
 } cmd_pipeline_create_t;
 
 /** Payload for GFX_OP_LL_PIPELINE_DESTROY. */
@@ -211,7 +234,8 @@ typedef struct {
 	gfx_cmd_header_t header; ///< Common command record header.
 	uint8_t          stage; ///< gfx_shader_stage_t value.
 	uint8_t          slot; ///< Uniform binding slot.
-	uint16_t         data_size; ///< Variable payload size in bytes.
+	uint16_t         _pad;
+	uint32_t         data_id; ///< Uniform data ID.
 } cmd_bind_uniform_t;
 
 /** Payload for GFX_OP_LL_BIND_TEXTURE. */
@@ -248,12 +272,15 @@ typedef struct {
 /** Validate a complete stream without executing it.
  * @param cmd_stream Stream bytes.
  * @param stream_bytes Number of bytes in the stream.
+ * @param table Caller-owned scratch table, cleared and populated during validation.
  * @return Validation status and failure location.
  * @note An empty stream is valid. For incomplete frames or passes, offset is
  *       one byte past the stream and opcode is UINT16_MAX. Resource existence
- *       and backend constraints are not checked.
+ *       and backend constraints are not checked. Scratch entries refer to the
+ *       stream and are invalid after the operation returns. The table must
+ *       not overlap the input, output or source map.
  */
-gfx_validation_result_t gfx_validate_stream(const void *cmd_stream, uint32_t stream_bytes);
+gfx_validation_result_t gfx_validate_stream(const void *cmd_stream, uint32_t stream_bytes, gfx_data_table_t table);
 
 #ifdef __cplusplus
 }

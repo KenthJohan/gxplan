@@ -45,20 +45,22 @@ static void print_stream(const char *title, const uint8_t *bytes, uint32_t size)
 
 static gfx_result_t record_frame(gfx_bytebuf_t *stream)
 {
-	gfx_result_t append_result;
-	cmd_frame_t         frame  = {.header = {.opcode = GFX_OP_LL_FRAME_BEGIN}, .window_id = 1};
-	cmd_frame_t         frame_end = {.header = {.opcode = GFX_OP_LL_FRAME_END}, .window_id = 1};
-	gfx_hl_pass_begin_t pass   = {.header = {.opcode = GFX_OP_HL_PASS_BEGIN}, .color_target = 2, .clear_rgba = {0.08f, 0.1f, 0.15f, 1.0f}};
-	gfx_hl_draw_t       first  = {.header = {.opcode = GFX_OP_HL_DRAW}, .pipeline_id = 10, .vertex_buffer_id = 20, .vertex_count = 3};
-	gfx_hl_draw_t       second = {.header = {.opcode = GFX_OP_HL_DRAW}, .pipeline_id = 11, .vertex_buffer_id = 21, .vertex_count = 6};
-	gfx_cmd_header_t    end    = {.opcode = GFX_OP_HL_PASS_END};
-	if ((append_result = gfx_cmd_append(stream, &frame, sizeof(frame), NULL, 0)) != GFX_OK ||
-	    (append_result = gfx_cmd_append(stream, &pass, sizeof(pass), NULL, 0)) != GFX_OK ||
-	    (append_result = gfx_cmd_append(stream, &first, sizeof(first), NULL, 0)) != GFX_OK ||
-	    (append_result = gfx_cmd_append(stream, &second, sizeof(second), NULL, 0)) != GFX_OK ||
-	    (append_result = gfx_cmd_append(stream, &end, sizeof(end), NULL, 0)) != GFX_OK ||
-	    (append_result = gfx_cmd_append(stream, &frame_end, sizeof(frame_end), NULL, 0)) != GFX_OK)
+	gfx_result_t        append_result;
+	cmd_frame_t         frame     = {.header = {.opcode = GFX_OP_LL_FRAME_BEGIN, .byte_size = sizeof(frame)}, .window_id = 1};
+	cmd_frame_t         frame_end = {.header = {.opcode = GFX_OP_LL_FRAME_END, .byte_size = sizeof(frame_end)}, .window_id = 1};
+	gfx_hl_pass_begin_t pass      = {.header = {.opcode = GFX_OP_HL_PASS_BEGIN, .byte_size = sizeof(pass)}, .color_target = 2, .clear_rgba = {0.08f, 0.1f, 0.15f, 1.0f}};
+	gfx_hl_draw_t       first     = {.header = {.opcode = GFX_OP_HL_DRAW, .byte_size = sizeof(first)}, .pipeline_id = 10, .vertex_buffer_id = 20, .vertex_count = 3};
+	gfx_hl_draw_t       second    = {.header = {.opcode = GFX_OP_HL_DRAW, .byte_size = sizeof(second)}, .pipeline_id = 11, .vertex_buffer_id = 21, .vertex_count = 6};
+	gfx_cmd_header_t    end       = {.opcode = GFX_OP_HL_PASS_END, .byte_size = sizeof(end)};
+	if ((append_result = gfx_bytebuf_append(stream, &frame, sizeof(frame))) != GFX_OK ||
+	    (append_result = gfx_bytebuf_append(stream, &pass, sizeof(pass))) != GFX_OK ||
+	    (append_result = gfx_bytebuf_append(stream, &first, sizeof(first))) != GFX_OK ||
+	    (append_result = gfx_bytebuf_append(stream, &second, sizeof(second))) != GFX_OK ||
+	    (append_result = gfx_bytebuf_append(stream, &end, sizeof(end))) != GFX_OK ||
+	    (append_result = gfx_bytebuf_append(stream, &frame_end, sizeof(frame_end))) != GFX_OK) {
+		stream->offset = 0;
 		return append_result;
+	}
 	return GFX_OK;
 }
 
@@ -66,17 +68,19 @@ int main(void)
 {
 	uint8_t                input_bytes[1024];
 	uint8_t                output_bytes[1024];
-	gfx_bytebuf_t     input  = {.buf = input_bytes, .capacity = sizeof(input_bytes)};
-	gfx_bytebuf_t           output = {.buf = output_bytes, .capacity = sizeof(output_bytes)};
+	gfx_bytebuf_t          input  = {.buf = input_bytes, .capacity = sizeof(input_bytes)};
+	gfx_bytebuf_t          output = {.buf = output_bytes, .capacity = sizeof(output_bytes)};
 	gfx_source_map_entry_t map[32];
 	gfx_compiled_stream_t  compiled;
+	gfx_data_entry_t       entries[1];
+	gfx_data_table_t       table = {.entries = entries, .capacity = sizeof(entries) / sizeof(entries[0])};
 
 	gfx_result_t recorded = record_frame(&input);
 	if (recorded != GFX_OK) {
 		fprintf(stderr, "recording failed: %d\n", recorded);
 		return 1;
 	}
-	gfx_validation_result_t result = gfx_tier1_compile(input.buf, input.offset, &output, map, 32, &compiled);
+	gfx_validation_result_t result = gfx_tier1_compile(input.buf, input.offset, &output, map, 32, &compiled, table);
 	if (result.code != GFX_OK) {
 		fprintf(stderr, "compile failed: code=%d input_offset=%" PRIu32 " opcode=0x%02x\n", result.code, result.offset, result.opcode);
 		return 1;

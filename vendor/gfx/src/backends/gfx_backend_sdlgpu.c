@@ -141,6 +141,7 @@ static int supports(uint16_t op)
 {
 	switch (op) {
 	case GFX_OP_LL_NOP:
+	case GFX_OP_LL_DATA:
 	case GFX_OP_LL_WINDOW_CREATE:
 	case GFX_OP_LL_WINDOW_RESIZE:
 	case GFX_OP_LL_WINDOW_DESTROY:
@@ -165,17 +166,17 @@ static int supports(uint16_t op)
 	}
 }
 
-static gfx_result_t create_window(sdl_backend_t *ctx, const cmd_window_create_t *c, const uint8_t *payload)
+static gfx_result_t create_window(sdl_backend_t *ctx, const cmd_window_create_t *c, gfx_data_entry_t data)
 {
 	if (!valid_handle(c->window_id) || !valid_handle(c->swapchain_tex_id) || find_window(ctx, c->window_id) || find_texture(ctx, c->swapchain_tex_id))
 		return fail(ctx, GFX_ERROR_INVALID_HANDLE, "invalid or occupied window or texture handle");
-	if (!c->width || !c->height || c->present_mode != GFX_PRESENT_VSYNC || (c->window_flags & ~(GFX_WINDOW_RESIZABLE | GFX_WINDOW_HIGH_DPI)) || memchr(payload, 0, c->title_len))
+	if (!c->width || !c->height || c->present_mode != GFX_PRESENT_VSYNC || (c->window_flags & ~(GFX_WINDOW_RESIZABLE | GFX_WINDOW_HIGH_DPI)) || memchr(data.bytes, 0, data.size))
 		return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "unsupported window parameters");
-	char *title = SDL_malloc((size_t)c->title_len + 1);
+	char *title = SDL_malloc((size_t)data.size + 1);
 	if (!title)
 		return fail(ctx, GFX_ERROR_BACKEND, "out of memory");
-	memcpy(title, payload, c->title_len);
-	title[c->title_len]   = 0;
+	memcpy(title, data.bytes, data.size);
+	title[data.size]   = 0;
 	SDL_WindowFlags flags = 0;
 	if (c->window_flags & GFX_WINDOW_RESIZABLE)
 		flags |= SDL_WINDOW_RESIZABLE;
@@ -195,19 +196,19 @@ static gfx_result_t create_window(sdl_backend_t *ctx, const cmd_window_create_t 
 	return GFX_OK;
 }
 
-static gfx_result_t upload_buffer(sdl_backend_t *ctx, const cmd_buffer_upload_t *c, const uint8_t *payload)
+static gfx_result_t upload_buffer(sdl_backend_t *ctx, const cmd_buffer_upload_t *c, gfx_data_entry_t data)
 {
 	gpu_buffer_t *r = find_buffer(ctx, c->buffer_id);
 	if (!r)
 		return fail(ctx, GFX_ERROR_INVALID_HANDLE, "unknown buffer");
-	if (!c->data_size || ((c->dst_offset | c->data_size) & 3u) || c->dst_offset > r->size || c->data_size > r->size - c->dst_offset)
+	if (!data.size || ((c->dst_offset | data.size) & 3u) || c->dst_offset > r->size || data.size > r->size - c->dst_offset)
 		return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "invalid buffer upload range");
 	if (ctx->uploaded_buffers[c->buffer_id]) {
 		gfx_result_t result = flush_uploads(ctx);
 		if (result != GFX_OK)
 			return result;
 	}
-	SDL_GPUTransferBufferCreateInfo info     = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = c->data_size};
+	SDL_GPUTransferBufferCreateInfo info     = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = data.size};
 	SDL_GPUTransferBuffer          *transfer = SDL_CreateGPUTransferBuffer(ctx->device, &info);
 	if (!transfer)
 		return sdl_error(ctx);
@@ -217,7 +218,7 @@ static gfx_result_t upload_buffer(sdl_backend_t *ctx, const cmd_buffer_upload_t 
 		SDL_ReleaseGPUTransferBuffer(ctx->device, transfer);
 		return result;
 	}
-	memcpy(mapped, payload, c->data_size);
+	memcpy(mapped, data.bytes, data.size);
 	SDL_UnmapGPUTransferBuffer(ctx->device, transfer);
 	if (!ctx->upload_command) {
 		ctx->upload_command = SDL_AcquireGPUCommandBuffer(ctx->device);
@@ -237,7 +238,7 @@ static gfx_result_t upload_buffer(sdl_backend_t *ctx, const cmd_buffer_upload_t 
 		}
 	}
 	SDL_GPUTransferBufferLocation source = {.transfer_buffer = transfer};
-	SDL_GPUBufferRegion           dest   = {.buffer = r->buffer, .offset = c->dst_offset, .size = c->data_size};
+	SDL_GPUBufferRegion           dest   = {.buffer = r->buffer, .offset = c->dst_offset, .size = data.size};
 	SDL_UploadToGPUBuffer(ctx->copy_pass, &source, &dest, false);
 	ctx->uploaded_buffers[c->buffer_id] = true;
 	/* SDL defers disposal until recorded GPU use has finished. */
@@ -245,27 +246,27 @@ static gfx_result_t upload_buffer(sdl_backend_t *ctx, const cmd_buffer_upload_t 
 	return GFX_OK;
 }
 
-static gfx_result_t create_shader(sdl_backend_t *ctx, const cmd_shader_create_t *c, const uint8_t *payload)
+static gfx_result_t create_shader(sdl_backend_t *ctx, const cmd_shader_create_t *c, gfx_data_entry_t code_data, gfx_data_entry_t entry_data)
 {
 	if (!valid_handle(c->shader_id) || find_shader(ctx, c->shader_id))
 		return fail(ctx, GFX_ERROR_INVALID_HANDLE, "invalid or occupied shader handle");
-	if (c->format != GFX_SHADER_SPIRV || c->code_size < 20 || (c->code_size & 3u) || !c->entrypoint_len || memchr(payload + c->code_size, 0, c->entrypoint_len) || (c->stage != GFX_STAGE_VERTEX && c->stage != GFX_STAGE_FRAGMENT) || c->sampler_count || c->storage_texture_count || c->storage_buffer_count || c->uniform_buffer_count)
+	if (c->format != GFX_SHADER_SPIRV || code_data.size < 20 || (code_data.size & 3u) || !entry_data.size || memchr(entry_data.bytes, 0, entry_data.size) || (c->stage != GFX_STAGE_VERTEX && c->stage != GFX_STAGE_FRAGMENT) || c->sampler_count || c->storage_texture_count || c->storage_buffer_count || c->uniform_buffer_count)
 		return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "unsupported shader parameters");
 	uint32_t magic;
-	memcpy(&magic, payload, sizeof(magic));
+	memcpy(&magic, code_data.bytes, sizeof(magic));
 	if (magic != 0x07230203u)
 		return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "invalid SPIR-V magic");
-	char    *entry = SDL_malloc((size_t)c->entrypoint_len + 1);
-	uint8_t *code  = SDL_malloc(c->code_size);
+	char    *entry = SDL_malloc((size_t)entry_data.size + 1);
+	uint8_t *code  = SDL_malloc(code_data.size);
 	if (!entry || !code) {
 		SDL_free(entry);
 		SDL_free(code);
 		return fail(ctx, GFX_ERROR_BACKEND, "out of memory");
 	}
-	memcpy(code, payload, c->code_size);
-	memcpy(entry, payload + c->code_size, c->entrypoint_len);
-	entry[c->entrypoint_len]       = 0;
-	SDL_GPUShaderCreateInfo info   = {.code = code, .code_size = c->code_size, .entrypoint = entry, .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = c->stage == GFX_STAGE_VERTEX ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT, .num_samplers = c->sampler_count, .num_uniform_buffers = c->uniform_buffer_count, .num_storage_textures = c->storage_texture_count, .num_storage_buffers = c->storage_buffer_count};
+	memcpy(code, code_data.bytes, code_data.size);
+	memcpy(entry, entry_data.bytes, entry_data.size);
+	entry[entry_data.size]       = 0;
+	SDL_GPUShaderCreateInfo info   = {.code = code, .code_size = code_data.size, .entrypoint = entry, .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = c->stage == GFX_STAGE_VERTEX ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT, .num_samplers = c->sampler_count, .num_uniform_buffers = c->uniform_buffer_count, .num_storage_textures = c->storage_texture_count, .num_storage_buffers = c->storage_buffer_count};
 	SDL_GPUShader          *shader = SDL_CreateGPUShader(ctx->device, &info);
 	SDL_free(code);
 	SDL_free(entry);
@@ -331,13 +332,13 @@ static gfx_result_t create_pipeline(sdl_backend_t *ctx, const cmd_pipeline_creat
 	return GFX_OK;
 }
 
-static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_t *record)
+static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_t *record, gfx_data_table_t table)
 {
 	gfx_cmd_header_t header;
 	memcpy(&header, record, sizeof(header));
 	if (header.flags)
 		return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "command flags are not supported");
-	if (ctx->frame_window && op >= GFX_OP_LL_WINDOW_CREATE && op <= GFX_OP_LL_PIPELINE_DESTROY && op != GFX_OP_LL_FRAME_BEGIN && op != GFX_OP_LL_FRAME_END)
+	if (ctx->frame_window && op >= GFX_OP_LL_WINDOW_CREATE && op <= GFX_OP_LL_PIPELINE_DESTROY && op != GFX_OP_LL_FRAME_BEGIN && op != GFX_OP_LL_FRAME_END && op != GFX_OP_LL_DATA)
 		return fail(ctx, GFX_ERROR_INVALID_ORDER, "resource operations are not supported inside frames");
 #define READ(type)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    \
 	type c;                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           \
@@ -345,9 +346,11 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 	switch (op) {
 	case GFX_OP_LL_NOP:
 		return GFX_OK;
+	case GFX_OP_LL_DATA:
+		return GFX_OK;
 	case GFX_OP_LL_WINDOW_CREATE: {
 		READ(cmd_window_create_t);
-		return create_window(ctx, &c, record + sizeof(c));
+		return create_window(ctx, &c, table.entries[c.title_data_id]);
 	}
 	case GFX_OP_LL_WINDOW_RESIZE: {
 		READ(cmd_window_resize_t);
@@ -387,15 +390,15 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 	}
 	case GFX_OP_LL_BUFFER_UPLOAD: {
 		READ(cmd_buffer_upload_t);
-		return upload_buffer(ctx, &c, record + sizeof(c));
+		return upload_buffer(ctx, &c, table.entries[c.data_id]);
 	}
 	case GFX_OP_LL_SHADER_CREATE: {
 		READ(cmd_shader_create_t);
-		return create_shader(ctx, &c, record + sizeof(c));
+		return create_shader(ctx, &c, table.entries[c.code_data_id], table.entries[c.entrypoint_data_id]);
 	}
 	case GFX_OP_LL_PIPELINE_CREATE: {
 		READ(cmd_pipeline_create_t);
-		return create_pipeline(ctx, &c, record + sizeof(c));
+		return create_pipeline(ctx, &c, table.entries[c.attrs_data_id].bytes);
 	}
 	case GFX_OP_LL_BUFFER_DESTROY: {
 		READ(cmd_buffer_destroy_t);
@@ -531,16 +534,16 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 #undef READ
 }
 
-static gfx_result_t execute(sdl_backend_t *ctx, uint16_t op, const void *record, uint32_t *skipped_frames, const char **message)
+static gfx_result_t execute(sdl_backend_t *ctx, uint16_t op, const void *record, uint32_t *skipped_frames, const char **message, gfx_data_table_t table)
 {
 	if (ctx->failed) {
 		*message = "backend is unusable after an execution failure";
 		return GFX_ERROR_BACKEND;
 	}
 	bool         skipped = ctx->skipped;
-	gfx_result_t result  = op == GFX_OP_LL_BUFFER_UPLOAD ? GFX_OK : flush_uploads(ctx);
+	gfx_result_t result  = (op == GFX_OP_LL_BUFFER_UPLOAD || op == GFX_OP_LL_DATA) ? GFX_OK : flush_uploads(ctx);
 	if (result == GFX_OK)
-		result = execute_record(ctx, op, record);
+		result = execute_record(ctx, op, record, table);
 	if (result == GFX_OK && op == GFX_OP_LL_FRAME_END && skipped)
 		(*skipped_frames)++;
 	if (result != GFX_OK) {
@@ -583,20 +586,9 @@ static gfx_result_t end_stream(sdl_backend_t *ctx, const char **message)
 	return result;
 }
 
-gfx_execution_result_t gfx_backend_sdlgpu_execute(gfx_backend_sdlgpu_t *backend, const void *stream, uint32_t size)
+static gfx_execution_result_t execute_validated(gfx_backend_sdlgpu_t *backend, const void *stream, uint32_t size, gfx_data_table_t table)
 {
 	gfx_execution_result_t result = {.code = GFX_OK, .opcode = UINT16_MAX};
-	if (!backend) {
-		result.code = GFX_ERROR_INVALID_ARGUMENT;
-		return result;
-	}
-	gfx_validation_result_t validation = gfx_validate_stream(stream, size);
-	if (validation.code != GFX_OK) {
-		result.code = validation.code;
-		result.offset = validation.offset;
-		result.opcode = validation.opcode;
-		return result;
-	}
 	gfx_cmd_iter_t iter = gfx_cmd_iter(stream, size);
 	gfx_cmd_view_t cmd;
 	while (gfx_cmd_next(&iter, &cmd)) {
@@ -609,7 +601,7 @@ gfx_execution_result_t gfx_backend_sdlgpu_execute(gfx_backend_sdlgpu_t *backend,
 	}
 	iter = gfx_cmd_iter(stream, size);
 	while (gfx_cmd_next(&iter, &cmd)) {
-		result.code = execute(backend, cmd.header.opcode, cmd.bytes, &result.skipped_frames, &result.message);
+		result.code = execute(backend, cmd.header.opcode, cmd.bytes, &result.skipped_frames, &result.message, table);
 		if (result.code != GFX_OK) {
 			result.offset = cmd.offset;
 			result.opcode = cmd.header.opcode;
@@ -621,9 +613,26 @@ gfx_execution_result_t gfx_backend_sdlgpu_execute(gfx_backend_sdlgpu_t *backend,
 	return result;
 }
 
-gfx_compiled_execution_result_t gfx_backend_sdlgpu_execute_compiled(gfx_backend_sdlgpu_t *backend, const gfx_compiled_stream_t *compiled)
+gfx_execution_result_t gfx_backend_sdlgpu_execute(gfx_backend_sdlgpu_t *backend, const void *stream, uint32_t size, gfx_data_table_t table)
 {
-	gfx_validation_result_t validation = gfx_compiled_validate(compiled);
+	gfx_execution_result_t result = {.code = GFX_OK, .opcode = UINT16_MAX};
+	if (!backend) {
+		result.code = GFX_ERROR_INVALID_ARGUMENT;
+		return result;
+	}
+	gfx_validation_result_t validation = gfx_validate_stream(stream, size, table);
+	if (validation.code != GFX_OK) {
+		result.code = validation.code;
+		result.offset = validation.offset;
+		result.opcode = validation.opcode;
+		return result;
+	}
+	return execute_validated(backend, stream, size, table);
+}
+
+gfx_compiled_execution_result_t gfx_backend_sdlgpu_execute_compiled(gfx_backend_sdlgpu_t *backend, const gfx_compiled_stream_t *compiled, gfx_data_table_t table)
+{
+	gfx_validation_result_t validation = gfx_compiled_validate(compiled, table);
 	if (validation.code != GFX_OK) {
 		gfx_compiled_execution_result_t result = {
 			.execution = {.code = validation.code, .offset = validation.offset, .opcode = validation.opcode},
@@ -631,7 +640,14 @@ gfx_compiled_execution_result_t gfx_backend_sdlgpu_execute_compiled(gfx_backend_
 		};
 		return result;
 	}
-	return gfx_compiled_map_result(compiled, gfx_backend_sdlgpu_execute(backend, compiled->bytes, compiled->size));
+	if (!backend) {
+		gfx_compiled_execution_result_t result = {
+			.execution = {.code = GFX_ERROR_INVALID_ARGUMENT, .opcode = UINT16_MAX},
+			.input_offset = UINT32_MAX, .input_opcode = UINT16_MAX
+		};
+		return result;
+	}
+	return gfx_compiled_map_result(compiled, execute_validated(backend, compiled->bytes, compiled->size, table));
 }
 
 void gfx_backend_sdlgpu_destroy(gfx_backend_sdlgpu_t *backend)

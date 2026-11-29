@@ -68,9 +68,10 @@ typedef struct {
  *
  * @param input Tier 1 stream bytes.
  * @param size Number of bytes in input.
+ * @param table Caller-owned, non-overlapping data-ID scratch table.
  * @return Validation status, and for failures the byte offset and opcode.
  */
-gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size);
+gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx_data_table_t table);
 
 /** Compile a validated Tier 1 stream into an executable Tier 2 stream.
  *
@@ -88,16 +89,18 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size);
  * @param map Caller storage for compiled source-map entries.
  * @param map_capacity Number of source-map entries available in map.
  * @param compiled Output descriptor for the compiled stream.
+ * @param table Caller-owned, non-overlapping data-ID scratch table.
  * @return GFX_OK on success, or the first validation or compilation error.
  */
-gfx_validation_result_t gfx_tier1_compile(const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, gfx_compiled_stream_t *compiled);
+gfx_validation_result_t gfx_tier1_compile(const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, gfx_compiled_stream_t *compiled, gfx_data_table_t table);
 
 /** Validate a compiled descriptor, its stream, source map, and seal.
  *
  * @param compiled Compiled stream descriptor to validate and execute.
+ * @param table Caller-owned, non-overlapping data-ID scratch table.
  * @return Validation status and location in the compiled stream.
  */
-gfx_validation_result_t gfx_compiled_validate(const gfx_compiled_stream_t *compiled);
+gfx_validation_result_t gfx_compiled_validate(const gfx_compiled_stream_t *compiled, gfx_data_table_t table);
 
 /** Map an execution result to its Tier 1 source. The descriptor must have
  * passed gfx_compiled_validate and remain unchanged.

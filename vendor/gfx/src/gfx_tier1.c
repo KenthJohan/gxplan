@@ -30,6 +30,8 @@ gfx_result_t gfx_tier1_layout(uint16_t opcode, const void *cmd, uint32_t availab
 
 gfx_result_t gfx_tier1_transition(uint16_t opcode, uint16_t flags, const void *cmd, gfx_stream_state_t *state, gfx_handle_t *window, gfx_tier1_pass_t *pass)
 {
+	if (opcode == GFX_OP_LL_DATA)
+		return GFX_OK;
 	if (opcode >= GFX_OP_TIER1_MIN && opcode <= GFX_OP_TIER1_MAX) {
 		if (flags)
 			return GFX_ERROR_UNSUPPORTED_VALUE;
@@ -84,13 +86,18 @@ gfx_result_t gfx_tier1_transition(uint16_t opcode, uint16_t flags, const void *c
 	return GFX_OK;
 }
 
- gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size)
+gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx_data_table_t table)
 {
 	gfx_cmd_iter_t     iter   = gfx_cmd_iter(input, size);
 	gfx_cmd_view_t     cmd;
 	gfx_stream_state_t state  = GFX_STREAM_OUTSIDE_FRAME;
 	gfx_handle_t       window = GFX_NULL_HANDLE;
 	gfx_tier1_pass_t   pass   = GFX_TIER1_NO_PASS;
+	if (iter.result.code != GFX_OK)
+		return iter.result;
+	gfx_result_t reset = gfx_data_table_reset(table);
+	if (reset != GFX_OK)
+		return result(reset, 0, UINT16_MAX);
 	while (gfx_cmd_next(&iter, &cmd)) {
 		uint32_t     fixed_size;
 		uint64_t     payload_size;
@@ -99,6 +106,9 @@ gfx_result_t gfx_tier1_transition(uint16_t opcode, uint16_t flags, const void *c
 			return result(code, cmd.offset, cmd.header.opcode);
 		if ((uint64_t)fixed_size + ((payload_size + 3u) & ~(uint64_t)3u) != cmd.header.byte_size)
 			return result(GFX_ERROR_INVALID_PAYLOAD_SIZE, cmd.offset, cmd.header.opcode);
+		code = gfx_data_record_validate(table, cmd.header.opcode, cmd.bytes);
+		if (code != GFX_OK)
+			return result(code, cmd.offset, cmd.header.opcode);
 		code = gfx_tier1_transition(cmd.header.opcode, cmd.header.flags, cmd.bytes, &state, &window, &pass);
 		if (code != GFX_OK)
 			return result(code, cmd.offset, cmd.header.opcode);

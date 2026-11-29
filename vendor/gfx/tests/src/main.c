@@ -21,6 +21,9 @@ void GfxValidator_test_validation_transitions(void);
 void GfxValidator_test_deferred_payload_sizes(void);
 void GfxValidator_test_fixed_commands(void);
 void GfxValidator_test_payloads(void);
+void GfxValidator_test_data_ids(void);
+void GfxValidator_test_data_limits(void);
+void GfxValidator_test_large_data_index(void);
 void GfxValidator_test_order(void);
 
 // Testsuite 'GfxTier1'
@@ -98,6 +101,18 @@ bake_test_case GfxValidator_testcases[] = {
     {
         "test_payloads",
         GfxValidator_test_payloads
+    },
+    {
+        "test_data_ids",
+        GfxValidator_test_data_ids
+    },
+    {
+        "test_data_limits",
+        GfxValidator_test_data_limits
+    },
+    {
+        "test_large_data_index",
+        GfxValidator_test_large_data_index
     },
     {
         "test_order",
@@ -200,7 +215,7 @@ static bake_test_suite suites[] = {
         "GfxValidator",
         NULL,
         NULL,
-        13,
+        16,
         GfxValidator_testcases
     },
     {

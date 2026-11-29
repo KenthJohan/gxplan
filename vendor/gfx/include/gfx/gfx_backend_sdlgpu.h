@@ -24,13 +24,15 @@ typedef struct gfx_backend_sdlgpu gfx_backend_sdlgpu_t;
 gfx_backend_sdlgpu_t *gfx_backend_sdlgpu_create(const char **error);
 
 /** Validate and preflight the complete stream before executing any record.
- * Runtime failures retain earlier effects; the input must remain unchanged.
+ * Runtime failures retain earlier effects; the input and non-overlapping
+ * caller-owned scratch table must remain unchanged until execution returns.
+ * Table entries point into the input and must not be used after return.
  * A stream-end flush failure reports size and UINT16_MAX.
  */
-gfx_execution_result_t gfx_backend_sdlgpu_execute(gfx_backend_sdlgpu_t *backend, const void *stream, uint32_t size);
+gfx_execution_result_t gfx_backend_sdlgpu_execute(gfx_backend_sdlgpu_t *backend, const void *stream, uint32_t size, gfx_data_table_t table);
 
 /** Validate and execute a compiled stream and map failures to Tier 1 input. */
-gfx_compiled_execution_result_t gfx_backend_sdlgpu_execute_compiled(gfx_backend_sdlgpu_t *backend, const gfx_compiled_stream_t *compiled);
+gfx_compiled_execution_result_t gfx_backend_sdlgpu_execute_compiled(gfx_backend_sdlgpu_t *backend, const gfx_compiled_stream_t *compiled, gfx_data_table_t table);
 
 /** Destroy the backend and its resources. NULL is accepted. */
 void gfx_backend_sdlgpu_destroy(gfx_backend_sdlgpu_t *backend);

@@ -8,10 +8,12 @@ It creates a resizable window and draws a colored triangle until the window
 is closed.
 
 This demo uses the Tier 2 interface directly; `gfx` also provides a narrow
-Tier 1 compiler demonstrated by demo3. There is no SDL + OpenGL backend. Stream records are 4-byte padded, may be unaligned,
-and are read with `memcpy`; payloads are stored inline. The backend targets
-window swapchains only; offscreen render targets are not implemented. These are
-the current implementation details, not the target described below.
+Tier 1 compiler demonstrated by demo3. There is no SDL + OpenGL backend. Stream
+records are 4-byte padded, may be unaligned, and are read with `memcpy`.
+Variable data is defined by `GFX_OP_LL_DATA` records and referenced by
+stream-local IDs. The backend targets window swapchains only; offscreen render
+targets are not implemented. These are the current implementation details, not
+the target described below.
 
 ## Target architecture and proposal status
 
@@ -37,11 +39,11 @@ It is not designed for network transport, cross-process use, or independent
 language implementations. Command fields use fixed-width integer types (and
 `float` where needed). Current command records are padded to four-byte sizes
 and may start at unaligned addresses. Resource identities use `gfx_handle_t`,
-with zero reserved for null; upload and shader payloads are copied inline at
-recording time. The resulting stream must remain unchanged until execution
-returns. Frame compilation, validation, and execution should use caller-owned
-buffers or preallocated backend storage, without per-frame or per-draw
-allocation.
+with zero reserved for null; upload, shader, title, and pipeline-attribute data
+are recorded once under stream-local data IDs. The resulting stream must remain
+unchanged until execution returns. Frame compilation, validation, and execution
+should use caller-owned buffers or preallocated backend storage, without
+per-frame or per-draw allocation.
 
 **ADOPTED target principle:** The system stays geometry- and scene-agnostic:
 vertex and uniform data are opaque byte spans, and the protocol does not define
@@ -97,7 +99,7 @@ reach the backend. Unknown opcodes outside that range return
 records are reported before opcode classification. Structural or
 unsupported-opcode failures therefore have no backend effects. Under the
 current prototype, the producer owns the byte stream and must keep it
-unchanged until execution returns; inline payload data is copied into SDL
+unchanged until execution returns; referenced data is read from the validated
 resources or transfer buffers before the call returns.
 Current records may be unaligned and are read using `memcpy`, not casts to
 command-structure pointers; see the project goal for the intended ABI. A

@@ -45,8 +45,9 @@ The Tier 1 validator enforces the following rules before compilation:
 - Frame begin/end window handles must match. Multiple frames and passes are
   permitted. Resource/window operations occur outside frames. `LL_NOP` is
   allowed outside high-level passes. A high-level pass contains only its
-  high-level draws and end; a raw low-level pass is a complete low-level
-  block. They cannot nest or mix and are barriers to reordering.
+  high-level draws, data definitions, and end; a raw low-level pass is a
+  complete low-level block. They cannot nest or mix and are barriers to
+  reordering.
 - Known low-level operations and payloads are preserved in order. New record
   flags must be zero. Unknown Tier 1 records remain unsupported. Structural
   acceptance does not imply that a backend supports every low-level command.
@@ -65,10 +66,12 @@ The optional portable rendering baseline and its conformance evidence are
 specified in [gfx-core-conformance.md](./gfx-core-conformance.md); supporting
 its opcodes alone is not a baseline conformance claim.
 
-Records use the existing 4-byte padded in-process layout, not a portable wire
-format. Callers provide separate non-overlapping input, output and source-map
-storage. Recording copies inline payloads, and compilation copies passthrough
-records. Input remains immutable during compilation; output and map remain
+Records use a 4-byte padded in-process layout, not a portable wire format.
+Callers append initialized command bytes directly and define variable data in
+separate stream-local ID records. Callers provide separate non-overlapping
+input, output, source-map, and direct-indexed lookup-table storage. Compilation
+copies data definitions and passthrough records. Input remains immutable during
+compilation; output and map remain
 immutable through execution and error reporting. Compilation failure publishes
 no output or map. Backend preflight precedes side effects, but runtime errors
 are not transactional. Compiled output maps every emitted record to its input

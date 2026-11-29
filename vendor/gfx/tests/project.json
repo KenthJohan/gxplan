@@ -22,6 +22,9 @@
                 "test_deferred_payload_sizes",
                 "test_fixed_commands",
                 "test_payloads",
+                "test_data_ids",
+                "test_data_limits",
+                "test_large_data_index",
                 "test_order"
             ]
         }, {
