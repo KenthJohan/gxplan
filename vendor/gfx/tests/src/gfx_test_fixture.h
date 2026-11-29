@@ -24,6 +24,11 @@ typedef struct {
 
 static const vertex_t vertices[] = {{{0.0f, -0.75f}, {1.0f, 0.0f, 0.0f}}, {{0.75f, 0.75f}, {0.0f, 1.0f, 0.0f}}, {{-0.75f, 0.75f}, {0.0f, 0.0f, 1.0f}}};
 
+static const vertex_t baseline_vertices[] = {
+{{-0.8f, -0.8f}, {1, 0, 0}}, {{0.8f, -0.8f}, {1, 0, 0}}, {{0.0f, 0.8f}, {1, 0, 0}},
+{{-0.8f, -0.8f}, {0, 0, 1}}, {{0.8f, -0.8f}, {0, 0, 1}}, {{0.0f, 0.8f}, {0, 0, 1}}
+};
+
 static gfx_result_t shader(gfx_stream_t *stream, gfx_handle_t id, uint8_t stage, const unsigned char *code, uint32_t size)
 {
 	const char entry[] = "main";
@@ -39,6 +44,27 @@ static gfx_result_t shader(gfx_stream_t *stream, gfx_handle_t id, uint8_t stage,
 }
 
 #define PUSH(stream, opcode, cmd, payload, length) gfx_stream_push((stream), (opcode), 0, &(cmd), sizeof(cmd), (payload), (length))
+
+static gfx_result_t record_baseline_setup(gfx_stream_t *stream)
+{
+	const char              title[] = "gfx baseline conformance";
+	cmd_window_create_t     window = {.window_id = WINDOW_ID, .swapchain_tex_id = SWAPCHAIN_ID, .width = 64, .height = 64, .present_mode = GFX_PRESENT_VSYNC, .title_len = sizeof(title) - 1};
+	cmd_buffer_create_t     buffer = {.buffer_id = BUFFER_ID, .size_bytes = 4096, .usage_flags = GFX_BUFFER_VERTEX};
+	cmd_buffer_upload_t     upload = {.buffer_id = BUFFER_ID, .data_size = sizeof(baseline_vertices)};
+	cmd_pipeline_create_t   pipeline = {.pipeline_id = PIPELINE_ID, .vs_id = VS_ID, .fs_id = FS_ID, .target_window_id = WINDOW_ID, .vertex_stride = sizeof(vertex_t), .attr_count = 2, .topology = GFX_TOPOLOGY_TRIANGLES, .cull_mode = GFX_CULL_NONE, .depth_test = GFX_DEPTH_OFF, .blend_mode = GFX_BLEND_OPAQUE};
+	const gfx_vertex_attr_t attrs[] = {{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)}, {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
+	if (PUSH(stream, GFX_OP_LL_WINDOW_CREATE, window, title, sizeof(title) - 1) != GFX_OK ||
+	    PUSH(stream, GFX_OP_LL_BUFFER_CREATE, buffer, NULL, 0) != GFX_OK ||
+	    PUSH(stream, GFX_OP_LL_BUFFER_UPLOAD, upload, baseline_vertices, sizeof(baseline_vertices)) != GFX_OK)
+		return stream->error;
+	gfx_result_t result = shader(stream, VS_ID, GFX_STAGE_VERTEX, triangle_vertex_spv, triangle_vertex_spv_len);
+	if (result != GFX_OK)
+		return result;
+	result = shader(stream, FS_ID, GFX_STAGE_FRAGMENT, triangle_fragment_spv, triangle_fragment_spv_len);
+	if (result != GFX_OK)
+		return result;
+	return PUSH(stream, GFX_OP_LL_PIPELINE_CREATE, pipeline, attrs, sizeof(attrs));
+}
 
 static gfx_result_t record_setup(gfx_stream_t *stream)
 {

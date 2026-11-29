@@ -123,6 +123,31 @@ static gfx_execution_result_t execute_stream(gfx_backend_t *backend, gfx_stream_
 	return gfx_execute_stream(backend, stream->bytes.buf, stream->bytes.offset);
 }
 
+static gfx_execution_result_t execute_baseline_frame(gfx_backend_t *backend, int clear, int draw_order)
+{
+	uint8_t input_bytes[512], output_bytes[512];
+	gfx_tier1_stream_t input = {.stream = {.bytes = {.buf = input_bytes, .capacity = sizeof(input_bytes)}}};
+	gfx_stream_t output = {.bytes = {.buf = output_bytes, .capacity = sizeof(output_bytes)}};
+	gfx_source_map_entry_t map[16];
+	gfx_compiled_stream_t compiled;
+	cmd_frame_t frame = {.window_id = WINDOW_ID};
+	gfx_hl_pass_begin_t pass = {.color_target = SWAPCHAIN_ID, .clear_rgba = {clear == 2 ? 0.25f : (float)clear, clear == 2 ? 0.5f : 1, clear == 2 ? 0.75f : (float)clear, 1}};
+	gfx_hl_draw_t draw = {.pipeline_id = PIPELINE_ID, .vertex_buffer_id = BUFFER_ID, .vertex_count = 3};
+	gfx_cmd_header_t end = {0};
+	test_assert(gfx_tier1_stream_push(&input, GFX_OP_LL_FRAME_BEGIN, 0, &frame, sizeof(frame), NULL, 0) == GFX_OK);
+	test_assert(gfx_tier1_stream_push(&input, GFX_OP_HL_PASS_BEGIN, 0, &pass, sizeof(pass), NULL, 0) == GFX_OK);
+	if (draw_order) {
+		draw.first_vertex = draw_order > 0 ? 0 : 3;
+		test_assert(gfx_tier1_stream_push(&input, GFX_OP_HL_DRAW, 0, &draw, sizeof(draw), NULL, 0) == GFX_OK);
+		draw.first_vertex = draw_order > 0 ? 3 : 0;
+		test_assert(gfx_tier1_stream_push(&input, GFX_OP_HL_DRAW, 0, &draw, sizeof(draw), NULL, 0) == GFX_OK);
+	}
+	test_assert(gfx_tier1_stream_push(&input, GFX_OP_HL_PASS_END, 0, &end, sizeof(end), NULL, 0) == GFX_OK);
+	test_assert(gfx_tier1_stream_push(&input, GFX_OP_LL_FRAME_END, 0, &frame, sizeof(frame), NULL, 0) == GFX_OK);
+	test_assert(gfx_tier1_compile(input_bytes, input.stream.bytes.offset, &output, map, 16, &compiled).code == GFX_OK);
+	return gfx_execute_compiled(backend, &compiled).execution;
+}
+
 static void check_gpu_buffer(sdl_backend_t *ctx, gfx_handle_t id, const uint32_t *expected, uint32_t size)
 {
 	SDL_GPUTransferBufferCreateInfo info     = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = size};
@@ -344,6 +369,116 @@ void GfxGpu_test_tier1(void)
 	test_assert(result.execution.code == GFX_ERROR_INVALID_HANDLE && result.execution.opcode == GFX_OP_LL_BIND_VBUFFER);
 	test_assert(result.input_opcode == GFX_OP_HL_DRAW && result.input_offset == map[3].input_offset);
 #undef PUSH_TIER1
+	gfx_backend_destroy(backend);
+}
+
+void GfxGpu_test_baseline(void)
+{
+	uint8_t bytes[16384];
+	gfx_stream_t stream = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_backend_t *backend = make_backend();
+	test_assert(record_baseline_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	sdl_backend_t *ctx = (sdl_backend_t *)backend;
+	const uint16_t required[] = {
+		GFX_OP_LL_NOP, GFX_OP_LL_WINDOW_CREATE, GFX_OP_LL_WINDOW_DESTROY,
+		GFX_OP_LL_FRAME_BEGIN, GFX_OP_LL_FRAME_END, GFX_OP_LL_BUFFER_CREATE,
+		GFX_OP_LL_BUFFER_UPLOAD, GFX_OP_LL_BUFFER_DESTROY, GFX_OP_LL_SHADER_CREATE,
+		GFX_OP_LL_SHADER_DESTROY, GFX_OP_LL_PIPELINE_CREATE, GFX_OP_LL_PIPELINE_DESTROY,
+		GFX_OP_LL_PASS_BEGIN, GFX_OP_LL_PASS_END, GFX_OP_LL_BIND_PIPELINE,
+		GFX_OP_LL_BIND_VBUFFER, GFX_OP_LL_DRAW
+	};
+	for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); i++)
+		test_assert(backend->ops->supports(backend, required[i]));
+	SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(ctx->device, ctx->windows[WINDOW_ID].window);
+	test_assert(format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM || format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+
+	gfx_stream_reset(&stream);
+	cmd_buffer_create_t minimum = {.buffer_id = 100, .size_bytes = 60, .usage_flags = GFX_BUFFER_VERTEX};
+	cmd_buffer_destroy_t destroy = {.buffer_id = 100};
+	uint32_t tail = 0x12345678;
+	cmd_buffer_upload_t upload = {.buffer_id = BUFFER_ID, .dst_offset = 4092, .data_size = sizeof(tail)};
+	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_CREATE, minimum, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_DESTROY, destroy, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_UPLOAD, upload, &tail, sizeof(tail)) == GFX_OK);
+	check(execute_stream(backend, &stream));
+
+	unsigned before = draw_call_count;
+	gfx_execution_result_t result = execute_baseline_frame(backend, 0, 0);
+	check(result);
+	test_assert(result.skipped_frames == 0 && draw_call_count == before);
+	result = execute_baseline_frame(backend, 0, 1);
+	check(result);
+	test_assert(result.skipped_frames == 0 && draw_call_count == before + 2 && last_first_vertex == 3);
+	result = execute_baseline_frame(backend, 0, -1);
+	check(result);
+	test_assert(result.skipped_frames == 0 && draw_call_count == before + 4 && last_first_vertex == 0);
+
+	gfx_stream_reset(&stream);
+	upload.dst_offset = 4096;
+	test_assert(PUSH(&stream, GFX_OP_LL_BUFFER_UPLOAD, upload, &tail, sizeof(tail)) == GFX_OK);
+	result = execute_stream(backend, &stream);
+	test_assert(result.code == GFX_ERROR_UNSUPPORTED_VALUE && result.offset == 0 && result.opcode == GFX_OP_LL_BUFFER_UPLOAD);
+	gfx_backend_destroy(backend);
+
+	backend = make_backend();
+	gfx_stream_reset(&stream);
+	test_assert(record_baseline_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	gfx_stream_reset(&stream);
+	cmd_frame_t frame = {.window_id = WINDOW_ID};
+	cmd_pass_begin_t pass = {.color_tex_id = SWAPCHAIN_ID, .clear_flags = GFX_CLEAR_COLOR, .clear_rgba = {0, 1, 0, 1}};
+	cmd_bind_pipeline_t pipeline = {.pipeline_id = PIPELINE_ID};
+	cmd_bind_vbuffer_t buffer = {.buffer_id = BUFFER_ID};
+	cmd_draw_t draw = {.vertex_count = 3};
+	gfx_cmd_header_t end = {0};
+	test_assert(PUSH(&stream, GFX_OP_LL_FRAME_BEGIN, frame, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_PASS_BEGIN, pass, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_BIND_PIPELINE, pipeline, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_BIND_VBUFFER, buffer, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_DRAW, draw, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_PASS_END, end, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_PASS_BEGIN, pass, NULL, 0) == GFX_OK);
+	uint32_t draw_offset = stream.bytes.offset;
+	test_assert(PUSH(&stream, GFX_OP_LL_DRAW, draw, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_PASS_END, end, NULL, 0) == GFX_OK);
+	test_assert(PUSH(&stream, GFX_OP_LL_FRAME_END, frame, NULL, 0) == GFX_OK);
+	result = execute_stream(backend, &stream);
+	test_assert(result.code == GFX_ERROR_INVALID_ORDER && result.offset == draw_offset && result.opcode == GFX_OP_LL_DRAW);
+	gfx_backend_destroy(backend);
+}
+
+void GfxGpu_test_baseline_image(void)
+{
+	if (!getenv("GFX_BASELINE_CAPTURE")) {
+		printf("NOT RUN: baseline presentation image checks require the capture harness\n");
+		return;
+	}
+	test_assert(strcmp(SDL_GetCurrentVideoDriver(), "x11") == 0);
+	uint8_t bytes[16384];
+	gfx_stream_t stream = {.bytes = {.buf = bytes, .capacity = sizeof(bytes)}};
+	gfx_backend_t *backend = make_backend();
+	test_assert(record_baseline_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	sdl_backend_t *ctx = (sdl_backend_t *)backend;
+	SDL_Window *window = ctx->windows[WINDOW_ID].window;
+	Sint64 xid = SDL_GetNumberProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+	test_assert(xid != 0 && SDL_SyncWindow(window));
+	const struct {const char *name; int clear; int order;} cases[] = {
+		{"green-clear", 0, 0}, {"white-clear", 1, 0}, {"encoded-clear", 2, 0},
+		{"red-then-blue", 0, 1}, {"blue-then-red", 0, -1}
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		gfx_execution_result_t result = execute_baseline_frame(backend, cases[i].clear, cases[i].order);
+		check(result);
+		test_assert(result.skipped_frames == 0 && SDL_WaitForGPUIdle(ctx->device));
+		printf("GFX_BASELINE_CAPTURE %s %lld\n", cases[i].name, (long long)xid);
+		fflush(stdout);
+		test_assert(getchar() == '\n');
+	}
+	gfx_stream_reset(&stream);
+	test_assert(record_teardown(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
 	gfx_backend_destroy(backend);
 }
 

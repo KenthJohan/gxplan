@@ -36,6 +36,8 @@ void GfxGpu_setup(void);
 void GfxGpu_teardown(void);
 void GfxGpu_test_demo(void);
 void GfxGpu_test_tier1(void);
+void GfxGpu_test_baseline(void);
+void GfxGpu_test_baseline_image(void);
 void GfxGpu_test_upload_batching(void);
 void GfxGpu_test_upload_batch_failures(void);
 void GfxGpu_test_preflight(void);
@@ -140,6 +142,14 @@ bake_test_case GfxGpu_testcases[] = {
         GfxGpu_test_tier1
     },
     {
+        "test_baseline",
+        GfxGpu_test_baseline
+    },
+    {
+        "test_baseline_image",
+        GfxGpu_test_baseline_image
+    },
+    {
         "test_upload_batching",
         GfxGpu_test_upload_batching
     },
@@ -204,7 +214,7 @@ static bake_test_suite suites[] = {
         "GfxGpu",
         GfxGpu_setup,
         GfxGpu_teardown,
-        13,
+        15,
         GfxGpu_testcases
     }
 };

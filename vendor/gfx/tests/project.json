@@ -41,6 +41,8 @@
             "testcases": [
                 "test_demo",
                 "test_tier1",
+                "test_baseline",
+                "test_baseline_image",
                 "test_upload_batching",
                 "test_upload_batch_failures",
                 "test_preflight",

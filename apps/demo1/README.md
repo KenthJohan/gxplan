@@ -128,6 +128,11 @@ destruction must all run on the window-creation thread. The caller initializes
 and quits SDL video. The backend owns its SDL GPU device and all resources it
 creates. It waits for the GPU and releases remaining resources during
 destruction. Completed resources persist across streams until destroyed.
+The optional portable rendering baseline is defined in
+[gfx-core-conformance.md](../../docs/design/gfx-core-conformance.md); SDL
+opcode support and draw-call tests alone do not establish baseline conformance.
+The baseline presentation capture harness and its X11 prerequisites are
+documented in that specification.
 The SDL backend uses separate, direct-indexed window, texture, buffer, shader
 and pipeline namespaces, each with valid IDs 1 through 2047 (zero is null).
 The same numeric ID can name resources of different types. Creating a duplicate

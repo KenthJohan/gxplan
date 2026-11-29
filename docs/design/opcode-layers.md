@@ -61,6 +61,9 @@ using SDL GPU load/store operations. An OpenGL implementation must explicitly
 establish equivalent viewport, scissor and color write masks for full-target
 clears and equivalent draw state, and document framebuffer color-space and
 coordinate conventions. This mapping is a target, not a verified backend.
+The optional portable rendering baseline and its conformance evidence are
+specified in [gfx-core-conformance.md](./gfx-core-conformance.md); supporting
+its opcodes alone is not a baseline conformance claim.
 
 Records use the existing 4-byte padded in-process layout, not a portable wire
 format. Callers provide separate non-overlapping input, output and source-map
