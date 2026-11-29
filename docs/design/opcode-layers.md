@@ -26,36 +26,67 @@ requirements for implementation work.
 The implementation reserves two opcode ranges for the target architecture:
 
 - **High-level range (`0x80–0xFF`)**: reserved for declarative rendering intent.
-  No packet opcodes or layouts have been adopted yet. These opcodes must be
-  reported as unsupported by the Tier 2-only validator/executor until a Tier 1
-  compiler exists.
+  The narrow v1 packet contract below is adopted. Tier 2-only validation and
+  execution continue to reject all records in this range.
 - **Low-level range (`0x00–0x3F`, named with the `GFX_OP_LL_` prefix)**:
   implemented explicit RHI operations for a backend to execute.
 
+**ADOPTED v1**
+
+Tier 1 input is a sequence of complete frames and optional setup operations.
+The checked Tier 1 recorder and validator enforce the following rules:
+
+- `HL_PASS_BEGIN` specifies a nonzero color target and four finite clear-color
+  components. It begins a pass in a frame and always clears and stores color.
+- `HL_DRAW` specifies nonzero pipeline and vertex-buffer handles, a first
+  vertex and a positive vertex count. Both numbers are at most `INT32_MAX`;
+  slot and byte offset are zero. Draws execute in submission order.
+- `HL_PASS_END` ends the high-level pass. Empty passes still clear.
+- Frame begin/end window handles must match. Multiple frames and passes are
+  permitted. Resource/window operations occur outside frames. `LL_NOP` is
+  allowed outside high-level passes. A high-level pass contains only its
+  high-level draws and end; a raw low-level pass is a complete low-level
+  block. They cannot nest or mix and are barriers to reordering.
+- Known low-level operations and payloads are preserved in order. New record
+  flags must be zero. Unknown Tier 1 records remain unsupported. Structural
+  acceptance does not imply that a backend supports every low-level command.
+- Resources must exist and be compatible when executed; validation does not
+  inspect backend state. V1 high-level passes target the frame window's
+  swapchain, and their pipelines must target that window. The SDL backend
+  checks these conditions and buffer bounds at runtime.
+
+The current SDL subset uses opaque triangle pipelines without depth, slot-zero
+vertex input and the drawable-size default viewport; it clears the swapchain
+using SDL GPU load/store operations. An OpenGL implementation must explicitly
+establish equivalent viewport, scissor and color write masks for full-target
+clears and equivalent draw state, and document framebuffer color-space and
+coordinate conventions. This mapping is a target, not a verified backend.
+
+Records use the existing 4-byte padded in-process layout, not a portable wire
+format. Callers provide separate non-overlapping input, output and source-map
+storage. Recording copies inline payloads, and compilation copies passthrough
+records. Input remains immutable during compilation; output and map remain
+immutable through execution and error reporting. Compilation failure publishes
+no output or map. Backend preflight precedes side effects, but runtime errors
+are not transactional. Compiled output maps every emitted record to its input
+record; end-of-stream failures have no originating record.
+
+**IMPLEMENTED**
+
+`gfx_tier1_compile` explicitly compiles mixed Tier 1 input to a pure Tier 2
+stream; `gfx_execute_stream` remains Tier 2-only. The checked Tier 1 recorder
+and full validator share the input rules, while lowering is separate. Output
+records carry a source map for `gfx_execute_compiled`.
+
 **PROPOSAL**
-
-Commands from both ranges may be mixed in one ordered **Tier 1 input** stream.
-The compiler, not a Tier 2 backend, consumes that mixed input. A Tier 2-only
-backend must reject high-level commands during preflight, before executing any
-record, and report the unsupported opcode and its input offset.
-
-Compilation should happen in an explicit frontend pass, tentatively
-`gfx_compile_highlevel(in_stream, out_stream)`, never inside
-`gfx_execute_stream`. The normal compiler output is a pure Tier 2 stream.
-Tier 2 resource and window commands are preserved in order. Raw Tier 2
-draw/pass blocks are optimization barriers: flush compiler state before them
-and do not reorder high-level work across them. Frame boundaries and other
-low-level commands also need well-defined ordering so compilation cannot move
-operations across observable effects.
 
 The low-level opcode layer should be replaceable by direct compilation in the
 future. High-level commands should not depend on the exact encoding or
 persistence of low-level records. A backend may eventually receive direct
 draw-phase calls instead of a serialized Tier 2 stream, while preserving the
 same ordering and error semantics. This requires a compiled representation or
-execution interface that can express both output paths; the tentative
-`gfx_compile_highlevel(in_stream, out_stream)` signature alone only describes
-stream output.
+execution interface that can express both output paths; the current compiler
+only produces stream output.
 
 ## Compiler optimization opportunities
 
@@ -196,32 +227,25 @@ prove that a field maps 1:1:
 - Low-level structural validation and backend support preflight happen before
   record execution. Unsupported Tier 2 opcodes are reported with their byte
   offset and opcode.
-- There is no high-level packet compiler or SDL + OpenGL backend in the
-  prototype.
+- `gfx_tier1_compile` implements the narrow v1 compiler; `apps/demo3` uses its
+  checked recorder and compiler. There is no SDL + OpenGL backend.
 
 ### ADOPTED boundary contract
 
 - Opcode range `0x80–0xFF` is reserved for Tier 1 input.
 - Tier 1 opcodes are not valid low-level records and must not reach a Tier 2
   backend's execution callback.
-- Until an implementation of `gfx_compile_highlevel`, a Tier 2-only
-  executor must reject a complete high-level record in that range with
+- A Tier 2-only executor must reject a complete high-level record in that range with
   `GFX_ERROR_UNSUPPORTED_OPCODE`, source offset, and opcode.
 - Rejection must occur after structural preflight and before any backend effect.
-- Exact high-level record layouts are not adopted merely by reserving this
-  range.
+- Only the three explicitly specified v1 high-level record layouts are adopted.
 
 ### CONTRACT GAP
 
-- No `gfx_compile_highlevel` implementation exists.
-- No high-level packet definitions, instancing fields, pass output flags, or
-  direct backend draw path exist.
+- No instancing fields, pass output flags, or direct backend draw path exist.
 
 ### PROPOSALS NOT YET ADOPTED
 
-- Mixed Tier 1 input compiling explicitly to pure Tier 2 output.
-- Low-level draw/pass blocks forming compiler barriers while resource and window
-  commands remain explicit and ordered.
 - Deterministic layer-specific draw ordering.
 - Instancing and batching.
 - Direct backend draw-phase calls.

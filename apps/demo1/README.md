@@ -7,8 +7,8 @@ dispatcher. The first implementation uses SDL3 GPU with Vulkan and SPIR-V.
 It creates a resizable window and draws a colored triangle until the window
 is closed.
 
-This is currently a Tier 2 prototype: there is no high-level packet compiler
-and no SDL + OpenGL backend. Stream records are 4-byte padded, may be unaligned,
+This demo uses the Tier 2 interface directly; `gfx` also provides a narrow
+Tier 1 compiler demonstrated by demo3. There is no SDL + OpenGL backend. Stream records are 4-byte padded, may be unaligned,
 and are read with `memcpy`; payloads are stored inline. The backend targets
 window swapchains only; offscreen render targets are not implemented. These are
 the current implementation details, not the target described below.
@@ -22,26 +22,24 @@ direction are intentionally distinguished; see
 proposal status.
 
 - **ADOPTED boundary:** Reserved high-level opcode range `0x80–0xFF` and
-  low-level opcode range `0x00–0x3F`. A Tier 1 compiler does not exist yet,
-  and no high-level packet layouts are adopted.
+  low-level opcode range `0x00–0x3F`. Three Tier 1 pass/draw records and a
+  compiler to Tier 2 are implemented.
 - **IMPLEMENTED:** The low-level RHI command stream uses `GFX_OP_LL_` opcodes
   and is executed by thin rendering backends. The prototype implements an
   SDL3 GPU backend.
-- **PROPOSAL:** Declarative draw/pass packets, compilation to low-level
-  commands, draw ordering, instancing, batching, and direct backend calls.
-  These concepts must not be treated as implemented API.
+- **PROPOSAL:** Optimizing draw ordering, instancing, batching, and direct
+  backend calls are not implemented.
 - **PROPOSAL / future backend:** An SDL + OpenGL backend remains a target,
   but is not present in the current prototype.
 
 The command stream is an **in-process, host-endian C ABI**, not a wire format.
 It is not designed for network transport, cross-process use, or independent
 language implementations. Command fields use fixed-width integer types (and
-`float` where needed). Command records are intended to start and end on 8-byte
-boundaries (`GFX_ALIGN8`). Resource identities use `gfx_handle_t`, with zero
-reserved for null; bulk upload and shader data may refer to caller-owned
-`const void *` spans that remain valid and unchanged until
-`gfx_execute_stream` returns. Small values such as per-draw uniforms may be
-inline. Frame compilation, validation, and execution should use caller-owned
+`float` where needed). Current command records are padded to four-byte sizes
+and may start at unaligned addresses. Resource identities use `gfx_handle_t`,
+with zero reserved for null; upload and shader payloads are copied inline at
+recording time. The resulting stream must remain unchanged until execution
+returns. Frame compilation, validation, and execution should use caller-owned
 buffers or preallocated backend storage, without per-frame or per-draw
 allocation.
 

@@ -1,6 +1,7 @@
 #include <bake_test.h>
 #include <stdio.h>
 #include <SDL3/SDL.h>
+#include <gfx/gfx_tier1.h>
 
 static int      acquire_mode;
 static bool     fail_buffer_creation;
@@ -11,6 +12,17 @@ static unsigned copy_pass_count;
 static unsigned submit_count;
 static unsigned map_count;
 static unsigned fail_map_at;
+static unsigned draw_call_count;
+static Uint32 last_vertex_count;
+static Uint32 last_first_vertex;
+
+static void test_draw(SDL_GPURenderPass *pass, Uint32 vertex_count, Uint32 instance_count, Uint32 first_vertex, Uint32 first_instance)
+{
+	draw_call_count++;
+	last_vertex_count = vertex_count;
+	last_first_vertex = first_vertex;
+	SDL_DrawGPUPrimitives(pass, vertex_count, instance_count, first_vertex, first_instance);
+}
 
 static bool test_acquire(SDL_GPUCommandBuffer *command, SDL_Window *window, SDL_GPUTexture **texture, Uint32 *width, Uint32 *height)
 {
@@ -77,6 +89,7 @@ static bool test_submit(SDL_GPUCommandBuffer *command)
 #define SDL_BeginGPUCopyPass                  test_begin_copy
 #define SDL_BeginGPURenderPass                test_begin_pass
 #define SDL_SubmitGPUCommandBuffer            test_submit
+#define SDL_DrawGPUPrimitives                 test_draw
 #include "../../src/backends/gfx_backend_sdlgpu.c"
 #undef SDL_WaitAndAcquireGPUSwapchainTexture
 #undef SDL_CreateGPUBuffer
@@ -84,6 +97,7 @@ static bool test_submit(SDL_GPUCommandBuffer *command)
 #undef SDL_BeginGPUCopyPass
 #undef SDL_BeginGPURenderPass
 #undef SDL_SubmitGPUCommandBuffer
+#undef SDL_DrawGPUPrimitives
 #include "gfx_test_fixture.h"
 
 static gfx_backend_t *make_backend(void)
@@ -284,6 +298,52 @@ void GfxGpu_test_demo(void)
 	gfx_stream_reset(&stream);
 	test_assert(record_teardown(&stream) == GFX_OK);
 	check(execute_stream(backend, &stream));
+	gfx_backend_destroy(backend);
+}
+
+void GfxGpu_test_tier1(void)
+{
+	uint8_t setup_bytes[16384], input_bytes[1024], output_bytes[1024];
+	gfx_stream_t setup = {.bytes = {.buf = setup_bytes, .capacity = sizeof(setup_bytes)}};
+	gfx_tier1_stream_t input = {.stream = {.bytes = {.buf = input_bytes, .capacity = sizeof(input_bytes)}}};
+	gfx_stream_t output = {.bytes = {.buf = output_bytes, .capacity = sizeof(output_bytes)}};
+	gfx_source_map_entry_t map[16];
+	gfx_compiled_stream_t compiled;
+	gfx_backend_t *backend = make_backend();
+	acquire_mode = 0;
+	test_assert(record_setup(&setup) == GFX_OK);
+	check(execute_stream(backend, &setup));
+
+	cmd_frame_t f = {.window_id = WINDOW_ID};
+	gfx_hl_pass_begin_t pass = {.color_target = SWAPCHAIN_ID, .clear_rgba = {0.08f, 0.1f, 0.15f, 1}};
+	gfx_hl_draw_t draw = {.pipeline_id = PIPELINE_ID, .vertex_buffer_id = BUFFER_ID, .vertex_count = 3};
+	gfx_cmd_header_t end = {0};
+#define PUSH_TIER1(op, cmd) gfx_tier1_stream_push(&input, (op), 0, &(cmd), sizeof(cmd), NULL, 0)
+	test_assert(PUSH_TIER1(GFX_OP_LL_FRAME_BEGIN, f) == GFX_OK);
+	test_assert(PUSH_TIER1(GFX_OP_HL_PASS_BEGIN, pass) == GFX_OK);
+	test_assert(PUSH_TIER1(GFX_OP_HL_DRAW, draw) == GFX_OK);
+	test_assert(PUSH_TIER1(GFX_OP_HL_PASS_END, end) == GFX_OK);
+	test_assert(PUSH_TIER1(GFX_OP_LL_FRAME_END, f) == GFX_OK);
+	test_assert(gfx_tier1_compile(input_bytes, input.stream.bytes.offset, &output, map, 16, &compiled).code == GFX_OK);
+	draw_call_count = 0;
+	submit_count = 0;
+	gfx_compiled_execution_result_t result = gfx_execute_compiled(backend, &compiled);
+	check(result.execution);
+	test_assert(result.execution.skipped_frames == 0 && draw_call_count == 1 && submit_count == 1);
+	test_assert(last_vertex_count == 3 && last_first_vertex == 0);
+
+	gfx_tier1_stream_reset(&input);
+	draw.vertex_buffer_id = 999;
+	test_assert(PUSH_TIER1(GFX_OP_LL_FRAME_BEGIN, f) == GFX_OK);
+	test_assert(PUSH_TIER1(GFX_OP_HL_PASS_BEGIN, pass) == GFX_OK);
+	test_assert(PUSH_TIER1(GFX_OP_HL_DRAW, draw) == GFX_OK);
+	test_assert(PUSH_TIER1(GFX_OP_HL_PASS_END, end) == GFX_OK);
+	test_assert(PUSH_TIER1(GFX_OP_LL_FRAME_END, f) == GFX_OK);
+	test_assert(gfx_tier1_compile(input_bytes, input.stream.bytes.offset, &output, map, 16, &compiled).code == GFX_OK);
+	result = gfx_execute_compiled(backend, &compiled);
+	test_assert(result.execution.code == GFX_ERROR_INVALID_HANDLE && result.execution.opcode == GFX_OP_LL_BIND_VBUFFER);
+	test_assert(result.input_opcode == GFX_OP_HL_DRAW && result.input_offset == map[3].input_offset);
+#undef PUSH_TIER1
 	gfx_backend_destroy(backend);
 }
 

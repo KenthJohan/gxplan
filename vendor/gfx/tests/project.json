@@ -25,11 +25,22 @@
                 "test_order"
             ]
         }, {
+            "id": "GfxTier1",
+            "testcases": [
+                "test_lowering",
+                "test_mixed_passes",
+                "test_recording_errors",
+                "test_validation_errors",
+                "test_capacity",
+                "test_execution_mapping"
+            ]
+        }, {
             "id": "GfxGpu",
             "setup": true,
             "teardown": true,
             "testcases": [
                 "test_demo",
+                "test_tier1",
                 "test_upload_batching",
                 "test_upload_batch_failures",
                 "test_preflight",

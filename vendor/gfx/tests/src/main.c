@@ -23,10 +23,19 @@ void GfxValidator_test_fixed_commands(void);
 void GfxValidator_test_payloads(void);
 void GfxValidator_test_order(void);
 
+// Testsuite 'GfxTier1'
+void GfxTier1_test_lowering(void);
+void GfxTier1_test_mixed_passes(void);
+void GfxTier1_test_recording_errors(void);
+void GfxTier1_test_validation_errors(void);
+void GfxTier1_test_capacity(void);
+void GfxTier1_test_execution_mapping(void);
+
 // Testsuite 'GfxGpu'
 void GfxGpu_setup(void);
 void GfxGpu_teardown(void);
 void GfxGpu_test_demo(void);
+void GfxGpu_test_tier1(void);
 void GfxGpu_test_upload_batching(void);
 void GfxGpu_test_upload_batch_failures(void);
 void GfxGpu_test_preflight(void);
@@ -94,10 +103,41 @@ bake_test_case GfxValidator_testcases[] = {
     }
 };
 
+bake_test_case GfxTier1_testcases[] = {
+    {
+        "test_lowering",
+        GfxTier1_test_lowering
+    },
+    {
+        "test_mixed_passes",
+        GfxTier1_test_mixed_passes
+    },
+    {
+        "test_recording_errors",
+        GfxTier1_test_recording_errors
+    },
+    {
+        "test_validation_errors",
+        GfxTier1_test_validation_errors
+    },
+    {
+        "test_capacity",
+        GfxTier1_test_capacity
+    },
+    {
+        "test_execution_mapping",
+        GfxTier1_test_execution_mapping
+    }
+};
+
 bake_test_case GfxGpu_testcases[] = {
     {
         "test_demo",
         GfxGpu_test_demo
+    },
+    {
+        "test_tier1",
+        GfxGpu_test_tier1
     },
     {
         "test_upload_batching",
@@ -154,14 +194,21 @@ static bake_test_suite suites[] = {
         GfxValidator_testcases
     },
     {
+        "GfxTier1",
+        NULL,
+        NULL,
+        6,
+        GfxTier1_testcases
+    },
+    {
         "GfxGpu",
         GfxGpu_setup,
         GfxGpu_teardown,
-        12,
+        13,
         GfxGpu_testcases
     }
 };
 
 int main(int argc, char *argv[]) {
-    return bake_test_run("gfx_tests", argc, argv, suites, 2);
+    return bake_test_run("gfx_tests", argc, argv, suites, 3);
 }
