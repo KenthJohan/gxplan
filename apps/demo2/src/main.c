@@ -83,12 +83,12 @@ enum {
 	BLUE_DATA_ID            = 2
 };
 
-#define RECORD_LL(op, command) \
-	&(const gfx_stream_record_t) { .opcode = (op), .cmd = &(command), .cmd_size = sizeof(command) }
-#define RECORD_HL(op, command) \
-	&(const gfx_stream_record_t) { .opcode = (op), .cmd = &(command), .cmd_size = sizeof(command), .unsafe = true }
-#define RECORD_HL_PAYLOAD(op, command, payload) \
-	&(const gfx_stream_record_t) { .opcode = (op), .cmd = &(command), .cmd_size = sizeof(command), .extra = (payload), .extra_size = sizeof(payload), .unsafe = true }
+#define RECORD_LL(command) \
+	&(const gfx_stream_record_t) { .cmd = &(command), .cmd_size = sizeof(command) }
+#define RECORD_HL(command) \
+	&(const gfx_stream_record_t) { .cmd = &(command), .cmd_size = sizeof(command), .unsafe = true }
+#define RECORD_HL_PAYLOAD(command, payload) \
+	&(const gfx_stream_record_t) { .cmd = &(command), .cmd_size = sizeof(command), .extra = (payload), .extra_size = sizeof(payload), .unsafe = true }
 
 static gfx_result_t record_frame(gfx_stream_t *stream)
 {
@@ -139,19 +139,28 @@ static gfx_result_t record_frame(gfx_stream_t *stream)
 	demo_draw_t far_draw     = {.pass_id = MAIN_PASS_ID, .pipeline_id = TRANSPARENT_PIPELINE_ID, .data_id = BLUE_DATA_ID, .category = DEMO_DRAW_TRANSPARENT, .depth_key = 20};
 	demo_draw_t ordered_draw = {.pass_id = MAIN_PASS_ID, .pipeline_id = OPAQUE_PIPELINE_ID, .data_id = RED_DATA_ID, .category = DEMO_DRAW_ORDERED};
 
+	frame.header.opcode = GFX_OP_LL_FRAME_BEGIN;
+	cmd_frame_t frame_end = frame;
+	frame_end.header.opcode = GFX_OP_LL_FRAME_END;
+	pass.header.opcode = DEMO_OP_HL_PASS_DEFINE;
+	color_layout.header.opcode = DEMO_OP_HL_CREATE_VERTEX_LAYOUT;
+	opaque_pipeline.header.opcode = transparent_pipeline.header.opcode = DEMO_OP_HL_PIPELINE_CREATE;
+	red_data.header.opcode = blue_data.header.opcode = DEMO_OP_HL_DATA_DEFINE;
+	opaque_draw.header.opcode = near_draw.header.opcode = far_draw.header.opcode = ordered_draw.header.opcode = DEMO_OP_HL_DRAW_PACKET;
+
 	const gfx_stream_record_t *records[] = {
-	RECORD_HL_PAYLOAD(DEMO_OP_HL_CREATE_VERTEX_LAYOUT, color_layout, color_attrs),
-	RECORD_HL(DEMO_OP_HL_PIPELINE_CREATE, opaque_pipeline),
-	RECORD_HL(DEMO_OP_HL_PIPELINE_CREATE, transparent_pipeline),
-	RECORD_LL(GFX_OP_LL_FRAME_BEGIN, frame),
-	RECORD_HL(DEMO_OP_HL_PASS_DEFINE, pass),
-	RECORD_HL_PAYLOAD(DEMO_OP_HL_DATA_DEFINE, red_data, red),
-	RECORD_HL(DEMO_OP_HL_DRAW_PACKET, opaque_draw),
-	RECORD_HL_PAYLOAD(DEMO_OP_HL_DATA_DEFINE, blue_data, blue),
-	RECORD_HL(DEMO_OP_HL_DRAW_PACKET, near_draw),
-	RECORD_HL(DEMO_OP_HL_DRAW_PACKET, far_draw),
-	RECORD_HL(DEMO_OP_HL_DRAW_PACKET, ordered_draw),
-	RECORD_LL(GFX_OP_LL_FRAME_END, frame),
+	RECORD_HL_PAYLOAD(color_layout, color_attrs),
+	RECORD_HL(opaque_pipeline),
+	RECORD_HL(transparent_pipeline),
+	RECORD_LL(frame),
+	RECORD_HL(pass),
+	RECORD_HL_PAYLOAD(red_data, red),
+	RECORD_HL(opaque_draw),
+	RECORD_HL_PAYLOAD(blue_data, blue),
+	RECORD_HL(near_draw),
+	RECORD_HL(far_draw),
+	RECORD_HL(ordered_draw),
+	RECORD_LL(frame_end),
 	};
 	return gfx_stream_pushv(stream, records, sizeof(records) / sizeof(records[0]));
 }

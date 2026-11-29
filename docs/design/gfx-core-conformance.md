@@ -48,6 +48,10 @@ A recorder MAY retain a first error after a failed push. If it does, subsequent 
 
 A failed single-record push MUST change neither stream bytes nor stream lifecycle state. A multi-record push MUST stop at the first failure and retain any earlier successfully appended records.
 
+The fixed command's header supplies the opcode and flags for recording and
+validation. The recorder computes the serialized byte size from the fixed
+command and padded variable payload; the input header's byte size is ignored.
+
 Resetting a recorder MUST discard its previous bytes and reset its frame/pass state.
 
 Compilation MUST reset the supplied output before use and MUST publish an output, source map, and descriptor only on success. On failure:

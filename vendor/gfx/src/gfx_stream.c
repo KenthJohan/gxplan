@@ -47,7 +47,7 @@ void gfx_stream_reset(gfx_stream_t *stream)
 	stream->error        = GFX_OK;
 }
 
-static gfx_result_t gfx_stream_append_record(gfx_stream_t *stream, uint16_t opcode, uint16_t flags, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size)
+static gfx_result_t gfx_stream_append_record(gfx_stream_t *stream, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size)
 {
 	uint64_t         padded_extra;
 	uint64_t         total_size;
@@ -73,8 +73,6 @@ static gfx_result_t gfx_stream_append_record(gfx_stream_t *stream, uint16_t opco
 	}
 
 	memcpy(&header, cmd, sizeof(header));
-	header.opcode    = opcode;
-	header.flags     = flags;
 	header.byte_size = (uint32_t)total_size;
 
 	const uint8_t            padding[3] = {0};
@@ -86,12 +84,12 @@ static gfx_result_t gfx_stream_append_record(gfx_stream_t *stream, uint16_t opco
 	return result;
 }
 
-gfx_result_t gfx_stream_push_unsafe(gfx_stream_t *stream, uint16_t opcode, uint16_t flags, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size)
+gfx_result_t gfx_stream_push_unsafe(gfx_stream_t *stream, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size)
 {
-	return gfx_stream_append_record(stream, opcode, flags, cmd, cmd_size, extra, extra_size);
+	return gfx_stream_append_record(stream, cmd, cmd_size, extra, extra_size);
 }
 
-gfx_result_t gfx_stream_push(gfx_stream_t *stream, uint16_t opcode, uint16_t flags, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size)
+gfx_result_t gfx_stream_push(gfx_stream_t *stream, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size)
 {
 	uint64_t           padded_extra;
 	uint64_t           total_size;
@@ -101,6 +99,7 @@ gfx_result_t gfx_stream_push(gfx_stream_t *stream, uint16_t opcode, uint16_t fla
 	gfx_handle_t       next_window;
 	gfx_result_t       validation;
 	gfx_result_t       result;
+	gfx_cmd_header_t   header;
 
 	if (!stream) {
 		return GFX_ERROR_INVALID_ARGUMENT;
@@ -120,7 +119,8 @@ gfx_result_t gfx_stream_push(gfx_stream_t *stream, uint16_t opcode, uint16_t fla
 		return stream->error;
 	}
 
-	validation = gfx_command_layout(opcode, cmd, cmd_size, &fixed_size, &expected_payload);
+	memcpy(&header, cmd, sizeof(header));
+	validation = gfx_command_layout(header.opcode, cmd, cmd_size, &fixed_size, &expected_payload);
 	if (validation == GFX_ERROR_INVALID_RECORD_SIZE) {
 		stream->error = GFX_ERROR_INVALID_COMMAND_SIZE;
 		return stream->error;
@@ -140,12 +140,12 @@ gfx_result_t gfx_stream_push(gfx_stream_t *stream, uint16_t opcode, uint16_t fla
 
 	next_state  = stream->state;
 	next_window = stream->frame_window;
-	validation  = gfx_command_transition(opcode, cmd, &next_state, &next_window);
+	validation  = gfx_command_transition(header.opcode, cmd, &next_state, &next_window);
 	if (validation != GFX_OK) {
 		stream->error = validation;
 		return stream->error;
 	}
-	result = gfx_stream_append_record(stream, opcode, flags, cmd, cmd_size, extra, extra_size);
+	result = gfx_stream_append_record(stream, cmd, cmd_size, extra, extra_size);
 	if (result != GFX_OK) {
 		return result;
 	}
@@ -173,8 +173,8 @@ gfx_result_t gfx_stream_pushv(gfx_stream_t *stream, const gfx_stream_record_t *c
 			return stream->error;
 		}
 		gfx_result_t result = record->unsafe
-		    ? gfx_stream_push_unsafe(stream, record->opcode, record->flags, record->cmd, record->cmd_size, record->extra, record->extra_size)
-		    : gfx_stream_push(stream, record->opcode, record->flags, record->cmd, record->cmd_size, record->extra, record->extra_size);
+		    ? gfx_stream_push_unsafe(stream, record->cmd, record->cmd_size, record->extra, record->extra_size)
+		    : gfx_stream_push(stream, record->cmd, record->cmd_size, record->extra, record->extra_size);
 		if (result != GFX_OK) {
 			return result;
 		}

@@ -28,9 +28,7 @@ typedef struct {
 
 /** Descriptor for one record in a push-vector operation. */
 typedef struct {
-	uint16_t    opcode; ///< Record opcode.
-	uint16_t    flags; ///< Record flags.
-	const void *cmd; ///< Fixed command payload.
+	const void *cmd; ///< Fixed command, including its opcode and flags header.
 	uint32_t    cmd_size; ///< Size of fixed command payload.
 	const void *extra; ///< Optional variable payload.
 	uint32_t    extra_size; ///< Size of variable payload.
@@ -68,29 +66,25 @@ void gfx_stream_reset(gfx_stream_t *stream);
 
 /** Append and validate one command record.
  * @param stream Stream recorder.
- * @param opcode Record opcode.
- * @param flags Record flags.
- * @param cmd Fixed command payload.
+ * @param cmd Fixed command including the opcode and flags header. The recorder computes byte_size.
  * @param cmd_size Size of the fixed payload.
  * @param extra Optional variable payload.
  * @param extra_size Size of the variable payload.
  * @return GFX_OK on success, or the first retained recording error.
  * @note A failed push changes neither bytes nor stream state.
  */
-gfx_result_t gfx_stream_push(gfx_stream_t *stream, uint16_t opcode, uint16_t flags, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size);
+gfx_result_t gfx_stream_push(gfx_stream_t *stream, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size);
 
 /** Append one record without opcode, layout, payload, or ordering validation.
  * @param stream Stream recorder.
- * @param opcode Record opcode.
- * @param flags Record flags.
- * @param cmd Fixed command payload.
+ * @param cmd Fixed command including the opcode and flags header. The recorder computes byte_size.
  * @param cmd_size Size of the fixed payload.
  * @param extra Optional variable payload.
  * @param extra_size Size of the variable payload.
  * @return GFX_OK on success, or a buffer/recording error.
  * @note Source storage must not overlap the destination. Validate before execution.
  */
-gfx_result_t gfx_stream_push_unsafe(gfx_stream_t *stream, uint16_t opcode, uint16_t flags, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size);
+gfx_result_t gfx_stream_push_unsafe(gfx_stream_t *stream, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size);
 
 /** Push a vector of records in order using their selected push mode.
  * @param stream Stream recorder.

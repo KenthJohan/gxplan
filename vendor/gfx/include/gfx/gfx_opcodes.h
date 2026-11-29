@@ -60,9 +60,9 @@ typedef enum {
 
 /** Common header at the start of every command record. */
 typedef struct {
-	uint16_t opcode; ///< Command opcode.
+	uint16_t opcode; ///< Command opcode; zero is GFX_OP_LL_NOP, not an unset value.
 	uint16_t flags; ///< Opcode-specific flags.
-	uint32_t byte_size; ///< Total record size, including header and payload padding.
+	uint32_t byte_size; ///< Total record size; computed by the recorder.
 } gfx_cmd_header_t;
 
 /** Vertex pipeline attribute layout entry. */

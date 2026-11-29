@@ -43,17 +43,20 @@ static void print_stream(const char *title, const uint8_t *bytes, uint32_t size)
 	}
 }
 
-#define PUSH(stream, opcode, command) gfx_tier1_stream_push((stream), (opcode), 0, &(command), sizeof(command), NULL, 0)
-
 static gfx_result_t record_frame(gfx_tier1_stream_t *stream)
 {
-	cmd_frame_t         frame  = {.window_id = 1};
-	gfx_hl_pass_begin_t pass   = {.color_target = 2, .clear_rgba = {0.08f, 0.1f, 0.15f, 1.0f}};
-	gfx_hl_draw_t       first  = {.pipeline_id = 10, .vertex_buffer_id = 20, .vertex_count = 3};
-	gfx_hl_draw_t       second = {.pipeline_id = 11, .vertex_buffer_id = 21, .vertex_count = 6};
-	gfx_cmd_header_t    end    = {0};
-	if (PUSH(stream, GFX_OP_LL_FRAME_BEGIN, frame) != GFX_OK || PUSH(stream, GFX_OP_HL_PASS_BEGIN, pass) != GFX_OK || PUSH(stream, GFX_OP_HL_DRAW, first) != GFX_OK ||
-	    PUSH(stream, GFX_OP_HL_DRAW, second) != GFX_OK || PUSH(stream, GFX_OP_HL_PASS_END, end) != GFX_OK || PUSH(stream, GFX_OP_LL_FRAME_END, frame) != GFX_OK)
+	cmd_frame_t         frame  = {.header = {.opcode = GFX_OP_LL_FRAME_BEGIN}, .window_id = 1};
+	cmd_frame_t         frame_end = {.header = {.opcode = GFX_OP_LL_FRAME_END}, .window_id = 1};
+	gfx_hl_pass_begin_t pass   = {.header = {.opcode = GFX_OP_HL_PASS_BEGIN}, .color_target = 2, .clear_rgba = {0.08f, 0.1f, 0.15f, 1.0f}};
+	gfx_hl_draw_t       first  = {.header = {.opcode = GFX_OP_HL_DRAW}, .pipeline_id = 10, .vertex_buffer_id = 20, .vertex_count = 3};
+	gfx_hl_draw_t       second = {.header = {.opcode = GFX_OP_HL_DRAW}, .pipeline_id = 11, .vertex_buffer_id = 21, .vertex_count = 6};
+	gfx_cmd_header_t    end    = {.opcode = GFX_OP_HL_PASS_END};
+	if (gfx_tier1_stream_push(stream, &frame, sizeof(frame), NULL, 0) != GFX_OK ||
+	    gfx_tier1_stream_push(stream, &pass, sizeof(pass), NULL, 0) != GFX_OK ||
+	    gfx_tier1_stream_push(stream, &first, sizeof(first), NULL, 0) != GFX_OK ||
+	    gfx_tier1_stream_push(stream, &second, sizeof(second), NULL, 0) != GFX_OK ||
+	    gfx_tier1_stream_push(stream, &end, sizeof(end), NULL, 0) != GFX_OK ||
+	    gfx_tier1_stream_push(stream, &frame_end, sizeof(frame_end), NULL, 0) != GFX_OK)
 		return stream->stream.error;
 	return GFX_OK;
 }

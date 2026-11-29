@@ -35,12 +35,12 @@ static uint64_t compiled_seal(const gfx_compiled_stream_t *compiled)
 	return hash;
 }
 
-static gfx_result_t emit(gfx_stream_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, uint32_t *map_count, uint32_t input_offset, uint16_t input_opcode, uint16_t output_opcode, uint16_t flags, const void *record, uint32_t size)
+static gfx_result_t emit(gfx_stream_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, uint32_t *map_count, uint32_t input_offset, uint16_t input_opcode, const void *record, uint32_t size)
 {
 	if (*map_count == map_capacity)
 		return GFX_ERROR_CAPACITY_EXCEEDED;
 	uint32_t     output_offset = output->bytes.offset;
-	gfx_result_t code          = gfx_stream_push_unsafe(output, output_opcode, flags, record, size, NULL, 0);
+	gfx_result_t code          = gfx_stream_push_unsafe(output, record, size, NULL, 0);
 	if (code != GFX_OK)
 		return code;
 	map[*map_count] = (gfx_source_map_entry_t){output_offset, input_offset, input_opcode};
@@ -76,33 +76,34 @@ const void *input, uint32_t size, gfx_stream_t *output, gfx_source_map_entry_t *
 			gfx_hl_pass_begin_t source;
 			memcpy(&source, record, sizeof(source));
 			cmd_pass_begin_t pass = {
+			.header       = {.opcode = GFX_OP_LL_PASS_BEGIN},
 			.color_tex_id = source.color_target,
 			.clear_flags  = GFX_CLEAR_COLOR,
 			.clear_rgba   = {source.clear_rgba[0], source.clear_rgba[1], source.clear_rgba[2], source.clear_rgba[3]},
 			};
-			code = emit(output, map, map_capacity, &count, offset, header.opcode, GFX_OP_LL_PASS_BEGIN, 0, &pass, sizeof(pass));
+			code = emit(output, map, map_capacity, &count, offset, header.opcode, &pass, sizeof(pass));
 			break;
 		}
 		case GFX_OP_HL_DRAW: {
 			gfx_hl_draw_t source;
 			memcpy(&source, record, sizeof(source));
-			cmd_bind_pipeline_t pipeline = {.pipeline_id = source.pipeline_id};
-			cmd_bind_vbuffer_t  buffer   = {.buffer_id = source.vertex_buffer_id};
-			cmd_draw_t          draw     = {.first_vertex = source.first_vertex, .vertex_count = source.vertex_count};
-			code                         = emit(output, map, map_capacity, &count, offset, header.opcode, GFX_OP_LL_BIND_PIPELINE, 0, &pipeline, sizeof(pipeline));
+			cmd_bind_pipeline_t pipeline = {.header = {.opcode = GFX_OP_LL_BIND_PIPELINE}, .pipeline_id = source.pipeline_id};
+			cmd_bind_vbuffer_t  buffer   = {.header = {.opcode = GFX_OP_LL_BIND_VBUFFER}, .buffer_id = source.vertex_buffer_id};
+			cmd_draw_t          draw     = {.header = {.opcode = GFX_OP_LL_DRAW}, .first_vertex = source.first_vertex, .vertex_count = source.vertex_count};
+			code                         = emit(output, map, map_capacity, &count, offset, header.opcode, &pipeline, sizeof(pipeline));
 			if (code == GFX_OK)
-				code = emit(output, map, map_capacity, &count, offset, header.opcode, GFX_OP_LL_BIND_VBUFFER, 0, &buffer, sizeof(buffer));
+				code = emit(output, map, map_capacity, &count, offset, header.opcode, &buffer, sizeof(buffer));
 			if (code == GFX_OK)
-				code = emit(output, map, map_capacity, &count, offset, header.opcode, GFX_OP_LL_DRAW, 0, &draw, sizeof(draw));
+				code = emit(output, map, map_capacity, &count, offset, header.opcode, &draw, sizeof(draw));
 			break;
 		}
 		case GFX_OP_HL_PASS_END: {
-			gfx_cmd_header_t end = {0};
-			code                 = emit(output, map, map_capacity, &count, offset, header.opcode, GFX_OP_LL_PASS_END, 0, &end, sizeof(end));
+			gfx_cmd_header_t end = {.opcode = GFX_OP_LL_PASS_END};
+			code                 = emit(output, map, map_capacity, &count, offset, header.opcode, &end, sizeof(end));
 			break;
 		}
 		default:
-			code = emit(output, map, map_capacity, &count, offset, header.opcode, header.opcode, header.flags, record, header.byte_size);
+			code = emit(output, map, map_capacity, &count, offset, header.opcode, record, header.byte_size);
 			break;
 		}
 		if (code != GFX_OK) {

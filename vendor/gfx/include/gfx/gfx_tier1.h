@@ -97,15 +97,14 @@ void gfx_tier1_stream_reset(gfx_tier1_stream_t *stream);
  * pass through.
  *
  * @param stream Recorder receiving the record.
- * @param opcode Opcode for the record.
- * @param flags Opcode-specific flags; high-level flags must be zero.
- * @param cmd Fixed command payload.
+ * @param cmd Fixed command including the opcode and flags header. High-level flags must be zero.
+ *            The recorder computes byte_size.
  * @param cmd_size Size of the fixed command payload in bytes.
  * @param extra Optional variable payload; may be NULL when extra_size is zero.
  * @param extra_size Size of the variable payload in bytes.
  * @return GFX_OK on success, or the first retained validation/recording error.
  */
-gfx_result_t gfx_tier1_stream_push(gfx_tier1_stream_t *stream, uint16_t opcode, uint16_t flags, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size);
+gfx_result_t gfx_tier1_stream_push(gfx_tier1_stream_t *stream, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size);
 /** Validate a complete Tier 1 stream.
  *
  * @param input Tier 1 stream bytes.

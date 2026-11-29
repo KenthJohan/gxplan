@@ -4,7 +4,6 @@
 #include <math.h>
 #include <string.h>
 
-#define PUSH(s, op, cmd) gfx_tier1_stream_push((s), (op), 0, &(cmd), sizeof(cmd), NULL, 0)
 
 static void frame(gfx_tier1_stream_t *stream)
 {
@@ -12,11 +11,11 @@ static void frame(gfx_tier1_stream_t *stream)
 	gfx_hl_pass_begin_t pass = { .color_target = 2, .clear_rgba = { 0.1f, 0.2f, 0.3f, 1 } };
 	gfx_hl_draw_t       draw = { .pipeline_id = 3, .vertex_buffer_id = 4, .first_vertex = 5, .vertex_count = 6 };
 	gfx_cmd_header_t    end  = { 0 };
-	test_assert(PUSH(stream, GFX_OP_LL_FRAME_BEGIN, f) == GFX_OK);
-	test_assert(PUSH(stream, GFX_OP_HL_PASS_BEGIN, pass) == GFX_OK);
-	test_assert(PUSH(stream, GFX_OP_HL_DRAW, draw) == GFX_OK);
-	test_assert(PUSH(stream, GFX_OP_HL_PASS_END, end) == GFX_OK);
-	test_assert(PUSH(stream, GFX_OP_LL_FRAME_END, f) == GFX_OK);
+	test_assert((f.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(stream, &f, sizeof(f), NULL, 0)) == GFX_OK);
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, gfx_tier1_stream_push(stream, &pass, sizeof(pass), NULL, 0)) == GFX_OK);
+	test_assert((draw.header.opcode = GFX_OP_HL_DRAW, gfx_tier1_stream_push(stream, &draw, sizeof(draw), NULL, 0)) == GFX_OK);
+	test_assert((end.opcode = GFX_OP_HL_PASS_END, gfx_tier1_stream_push(stream, &end, sizeof(end), NULL, 0)) == GFX_OK);
+	test_assert((f.header.opcode = GFX_OP_LL_FRAME_END, gfx_tier1_stream_push(stream, &f, sizeof(f), NULL, 0)) == GFX_OK);
 }
 
 void GfxTier1_test_lowering(void)
@@ -63,19 +62,28 @@ void GfxTier1_test_mixed_passes(void)
 	gfx_source_map_entry_t map[32];
 	gfx_compiled_stream_t  compiled;
 	const char             title[] = "abc";
-	cmd_window_create_t    window  = { .window_id = 1, .swapchain_tex_id = 2, .title_len = 3 };
-	test_assert(gfx_tier1_stream_push(&input, GFX_OP_LL_WINDOW_CREATE, 0, &window, sizeof(window), title, 3) == GFX_OK);
+	cmd_window_create_t    window  = { .header = {.opcode = GFX_OP_LL_WINDOW_CREATE, .flags = 7, .byte_size = 123}, .window_id = 1, .swapchain_tex_id = 2, .title_len = 3 };
+	union {
+		uint64_t align;
+		uint8_t bytes[sizeof(window) + 1];
+	} source;
+	memcpy(source.bytes + 1, &window, sizeof(window));
+	test_assert(gfx_tier1_stream_push(&input, source.bytes + 1, sizeof(window), title, 3) == GFX_OK);
+	test_assert(memcmp(source.bytes + 1, &window, sizeof(window)) == 0);
+	gfx_cmd_header_t recorded;
+	memcpy(&recorded, bytes, sizeof(recorded));
+	test_assert(recorded.opcode == GFX_OP_LL_WINDOW_CREATE && recorded.flags == 7 && recorded.byte_size == sizeof(window) + 4);
 	cmd_frame_t         f    = { .window_id = 1 };
 	cmd_pass_begin_t    low  = { .color_tex_id = 2, .clear_flags = GFX_CLEAR_COLOR };
 	gfx_hl_pass_begin_t high = { .color_target = 2, .clear_rgba = { 0, 0, 0, 1 } };
 	gfx_cmd_header_t    end  = { 0 };
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, f) == GFX_OK);
-	test_assert(PUSH(&input, GFX_OP_LL_PASS_BEGIN, low) == GFX_OK);
-	test_assert(PUSH(&input, GFX_OP_LL_NOP, end) == GFX_OK);
-	test_assert(PUSH(&input, GFX_OP_LL_PASS_END, end) == GFX_OK);
-	test_assert(PUSH(&input, GFX_OP_HL_PASS_BEGIN, high) == GFX_OK);
-	test_assert(PUSH(&input, GFX_OP_HL_PASS_END, end) == GFX_OK);
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_END, f) == GFX_OK);
+	test_assert((f.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &f, sizeof(f), NULL, 0)) == GFX_OK);
+	test_assert((low.header.opcode = GFX_OP_LL_PASS_BEGIN, gfx_tier1_stream_push(&input, &low, sizeof(low), NULL, 0)) == GFX_OK);
+	test_assert((end.opcode = GFX_OP_LL_NOP, gfx_tier1_stream_push(&input, &end, sizeof(end), NULL, 0)) == GFX_OK);
+	test_assert((end.opcode = GFX_OP_LL_PASS_END, gfx_tier1_stream_push(&input, &end, sizeof(end), NULL, 0)) == GFX_OK);
+	test_assert((high.header.opcode = GFX_OP_HL_PASS_BEGIN, gfx_tier1_stream_push(&input, &high, sizeof(high), NULL, 0)) == GFX_OK);
+	test_assert((end.opcode = GFX_OP_HL_PASS_END, gfx_tier1_stream_push(&input, &end, sizeof(end), NULL, 0)) == GFX_OK);
+	test_assert((f.header.opcode = GFX_OP_LL_FRAME_END, gfx_tier1_stream_push(&input, &f, sizeof(f), NULL, 0)) == GFX_OK);
 	frame(&input);
 	test_assert(gfx_tier1_compile(bytes, input.stream.bytes.offset, &output, map, 32, &compiled).code == GFX_OK);
 	test_assert(memcmp(bytes, out, sizeof(window) + 4) == 0);
@@ -88,59 +96,60 @@ void GfxTier1_test_recording_errors(void)
 	uint8_t            bytes[512];
 	gfx_tier1_stream_t input = { .stream = { .bytes = { .buf = bytes, .capacity = sizeof(bytes) } } };
 	gfx_hl_draw_t      draw  = { .pipeline_id = 1, .vertex_buffer_id = 2, .vertex_count = 3 };
-	test_assert(PUSH(&input, GFX_OP_HL_DRAW, draw) == GFX_ERROR_INVALID_ORDER);
+	test_assert((draw.header.opcode = GFX_OP_HL_DRAW, gfx_tier1_stream_push(&input, &draw, sizeof(draw), NULL, 0)) == GFX_ERROR_INVALID_ORDER);
 	test_assert(input.stream.bytes.offset == 0);
 	gfx_tier1_stream_reset(&input);
 	cmd_frame_t         frame_cmd = { .window_id = 1 };
 	gfx_hl_pass_begin_t pass      = { .color_target = 2 };
 	gfx_cmd_header_t    end       = { 0 };
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, frame_cmd) == GFX_OK);
-	test_assert(PUSH(&input, GFX_OP_HL_PASS_BEGIN, pass) == GFX_OK);
+	test_assert((frame_cmd.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &frame_cmd, sizeof(frame_cmd), NULL, 0)) == GFX_OK);
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, gfx_tier1_stream_push(&input, &pass, sizeof(pass), NULL, 0)) == GFX_OK);
 	uint32_t before = input.stream.bytes.offset;
-	test_assert(PUSH(&input, GFX_OP_LL_NOP, end) == GFX_ERROR_INVALID_ORDER);
+	test_assert((end.opcode = GFX_OP_LL_NOP, gfx_tier1_stream_push(&input, &end, sizeof(end), NULL, 0)) == GFX_ERROR_INVALID_ORDER);
 	test_assert(input.stream.bytes.offset == before && input.pass == GFX_TIER1_HIGH_PASS);
 	gfx_tier1_stream_reset(&input);
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, frame_cmd) == GFX_OK);
-	test_assert(gfx_tier1_stream_push(&input, GFX_OP_HL_PASS_BEGIN, 1, &pass, sizeof(pass), NULL, 0) == GFX_ERROR_UNSUPPORTED_VALUE);
+	test_assert((frame_cmd.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &frame_cmd, sizeof(frame_cmd), NULL, 0)) == GFX_OK);
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, pass.header.flags = 1, gfx_tier1_stream_push(&input, &pass, sizeof(pass), NULL, 0)) == GFX_ERROR_UNSUPPORTED_VALUE);
 	gfx_tier1_stream_reset(&input);
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, frame_cmd) == GFX_OK);
+	pass.header.flags = 0;
+	test_assert((frame_cmd.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &frame_cmd, sizeof(frame_cmd), NULL, 0)) == GFX_OK);
 	pass.clear_rgba[0] = NAN;
-	test_assert(PUSH(&input, GFX_OP_HL_PASS_BEGIN, pass) == GFX_ERROR_UNSUPPORTED_VALUE);
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, gfx_tier1_stream_push(&input, &pass, sizeof(pass), NULL, 0)) == GFX_ERROR_UNSUPPORTED_VALUE);
 	gfx_tier1_stream_reset(&input);
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, frame_cmd) == GFX_OK);
+	test_assert((frame_cmd.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &frame_cmd, sizeof(frame_cmd), NULL, 0)) == GFX_OK);
 	pass.clear_rgba[0] = 0;
-	test_assert(PUSH(&input, GFX_OP_HL_PASS_BEGIN, pass) == GFX_OK);
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, gfx_tier1_stream_push(&input, &pass, sizeof(pass), NULL, 0)) == GFX_OK);
 	draw.vertex_count = 0;
-	test_assert(PUSH(&input, GFX_OP_HL_DRAW, draw) == GFX_ERROR_UNSUPPORTED_VALUE);
+	test_assert((draw.header.opcode = GFX_OP_HL_DRAW, gfx_tier1_stream_push(&input, &draw, sizeof(draw), NULL, 0)) == GFX_ERROR_UNSUPPORTED_VALUE);
 	gfx_tier1_stream_reset(&input);
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, frame_cmd) == GFX_OK);
-	test_assert(PUSH(&input, GFX_OP_HL_PASS_BEGIN, pass) == GFX_OK);
+	test_assert((frame_cmd.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &frame_cmd, sizeof(frame_cmd), NULL, 0)) == GFX_OK);
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, gfx_tier1_stream_push(&input, &pass, sizeof(pass), NULL, 0)) == GFX_OK);
 	draw.vertex_count = 3;
 	draw.first_vertex = (uint32_t)INT32_MAX + 1u;
-	test_assert(PUSH(&input, GFX_OP_HL_DRAW, draw) == GFX_ERROR_UNSUPPORTED_VALUE);
+	test_assert((draw.header.opcode = GFX_OP_HL_DRAW, gfx_tier1_stream_push(&input, &draw, sizeof(draw), NULL, 0)) == GFX_ERROR_UNSUPPORTED_VALUE);
 	gfx_tier1_stream_reset(&input);
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, frame_cmd) == GFX_OK);
-	test_assert(PUSH(&input, GFX_OP_HL_PASS_BEGIN, pass) == GFX_OK);
+	test_assert((frame_cmd.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &frame_cmd, sizeof(frame_cmd), NULL, 0)) == GFX_OK);
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, gfx_tier1_stream_push(&input, &pass, sizeof(pass), NULL, 0)) == GFX_OK);
 	draw.first_vertex = INT32_MAX;
 	draw.vertex_count = INT32_MAX;
-	test_assert(PUSH(&input, GFX_OP_HL_DRAW, draw) == GFX_OK);
+	test_assert((draw.header.opcode = GFX_OP_HL_DRAW, gfx_tier1_stream_push(&input, &draw, sizeof(draw), NULL, 0)) == GFX_OK);
 	gfx_tier1_stream_reset(&input);
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, frame_cmd) == GFX_OK);
+	test_assert((frame_cmd.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &frame_cmd, sizeof(frame_cmd), NULL, 0)) == GFX_OK);
 	pass.color_target = 0;
-	test_assert(PUSH(&input, GFX_OP_HL_PASS_BEGIN, pass) == GFX_ERROR_INVALID_HANDLE);
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, gfx_tier1_stream_push(&input, &pass, sizeof(pass), NULL, 0)) == GFX_ERROR_INVALID_HANDLE);
 	gfx_tier1_stream_reset(&input);
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, frame_cmd) == GFX_OK);
+	test_assert((frame_cmd.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &frame_cmd, sizeof(frame_cmd), NULL, 0)) == GFX_OK);
 	cmd_buffer_create_t buffer = { .buffer_id = 1, .size_bytes = 4 };
-	test_assert(PUSH(&input, GFX_OP_LL_BUFFER_CREATE, buffer) == GFX_ERROR_INVALID_ORDER);
+	test_assert((buffer.header.opcode = GFX_OP_LL_BUFFER_CREATE, gfx_tier1_stream_push(&input, &buffer, sizeof(buffer), NULL, 0)) == GFX_ERROR_INVALID_ORDER);
 	gfx_tier1_stream_reset(&input);
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, frame_cmd) == GFX_OK);
+	test_assert((frame_cmd.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &frame_cmd, sizeof(frame_cmd), NULL, 0)) == GFX_OK);
 	cmd_frame_t other = { .window_id = 2 };
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_END, other) == GFX_ERROR_FRAME_WINDOW_MISMATCH);
+	test_assert((other.header.opcode = GFX_OP_LL_FRAME_END, gfx_tier1_stream_push(&input, &other, sizeof(other), NULL, 0)) == GFX_ERROR_FRAME_WINDOW_MISMATCH);
 	gfx_tier1_stream_reset(&input);
 	input.stream.bytes.capacity = sizeof(gfx_cmd_header_t);
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, frame_cmd) == GFX_ERROR_CAPACITY_EXCEEDED);
+	test_assert((frame_cmd.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &frame_cmd, sizeof(frame_cmd), NULL, 0)) == GFX_ERROR_CAPACITY_EXCEEDED);
 	test_assert(input.stream.bytes.offset == 0 && input.stream.state == GFX_STREAM_OUTSIDE_FRAME);
-	test_assert(PUSH(&input, GFX_OP_LL_NOP, end) == GFX_ERROR_CAPACITY_EXCEEDED);
+	test_assert((end.opcode = GFX_OP_LL_NOP, gfx_tier1_stream_push(&input, &end, sizeof(end), NULL, 0)) == GFX_ERROR_CAPACITY_EXCEEDED);
 }
 
 void GfxTier1_test_validation_errors(void)
@@ -167,9 +176,9 @@ void GfxTier1_test_validation_errors(void)
 	gfx_tier1_stream_reset(&input);
 	cmd_frame_t         f    = { .window_id = 1 };
 	gfx_hl_pass_begin_t pass = { .color_target = 1 };
-	test_assert(PUSH(&input, GFX_OP_LL_FRAME_BEGIN, f) == GFX_OK);
+	test_assert((f.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_tier1_stream_push(&input, &f, sizeof(f), NULL, 0)) == GFX_OK);
 	test_assert(gfx_tier1_validate(bytes, input.stream.bytes.offset).code == GFX_ERROR_INCOMPLETE_FRAME);
-	test_assert(PUSH(&input, GFX_OP_HL_PASS_BEGIN, pass) == GFX_OK);
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, gfx_tier1_stream_push(&input, &pass, sizeof(pass), NULL, 0)) == GFX_OK);
 	result = gfx_tier1_validate(bytes, input.stream.bytes.offset);
 	test_assert(result.code == GFX_ERROR_INCOMPLETE_PASS && result.offset == input.stream.bytes.offset && result.opcode == UINT16_MAX);
 	header = (gfx_cmd_header_t){ GFX_OP_LL_NOP, 0, sizeof(header) };
@@ -179,9 +188,9 @@ void GfxTier1_test_validation_errors(void)
 
 	gfx_stream_t low = { .bytes = { .buf = bytes, .capacity = sizeof(bytes) } };
 	cmd_buffer_create_t buffer = { .buffer_id = 1, .size_bytes = 4 };
-	test_assert(gfx_stream_push(&low, GFX_OP_LL_FRAME_BEGIN, 0, &f, sizeof(f), NULL, 0) == GFX_OK);
-	test_assert(gfx_stream_push(&low, GFX_OP_LL_BUFFER_CREATE, 0, &buffer, sizeof(buffer), NULL, 0) == GFX_OK);
-	test_assert(gfx_stream_push(&low, GFX_OP_LL_FRAME_END, 0, &f, sizeof(f), NULL, 0) == GFX_OK);
+	test_assert((f.header.opcode = GFX_OP_LL_FRAME_BEGIN, gfx_stream_push(&low, &f, sizeof(f), NULL, 0)) == GFX_OK);
+	test_assert((buffer.header.opcode = GFX_OP_LL_BUFFER_CREATE, gfx_stream_push(&low, &buffer, sizeof(buffer), NULL, 0)) == GFX_OK);
+	test_assert((f.header.opcode = GFX_OP_LL_FRAME_END, gfx_stream_push(&low, &f, sizeof(f), NULL, 0)) == GFX_OK);
 	test_assert(gfx_validate_stream(bytes, low.bytes.offset).code == GFX_OK);
 	result = gfx_tier1_validate(bytes, low.bytes.offset);
 	test_assert(result.code == GFX_ERROR_INVALID_ORDER && result.offset == sizeof(f) && result.opcode == GFX_OP_LL_BUFFER_CREATE);

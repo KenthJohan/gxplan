@@ -90,7 +90,7 @@ void gfx_tier1_stream_reset(gfx_tier1_stream_t *stream)
 	stream->pass = GFX_TIER1_NO_PASS;
 }
 
-gfx_result_t gfx_tier1_stream_push(gfx_tier1_stream_t *stream, uint16_t opcode, uint16_t flags, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size)
+gfx_result_t gfx_tier1_stream_push(gfx_tier1_stream_t *stream, const void *cmd, uint32_t cmd_size, const void *extra, uint32_t extra_size)
 {
 	if (!stream)
 		return GFX_ERROR_INVALID_ARGUMENT;
@@ -104,9 +104,11 @@ gfx_result_t gfx_tier1_stream_push(gfx_tier1_stream_t *stream, uint16_t opcode, 
 		return raw->error;
 	}
 
+	gfx_cmd_header_t header;
+	memcpy(&header, cmd, sizeof(header));
 	uint32_t     fixed_size;
 	uint64_t     payload_size;
-	gfx_result_t code = gfx_tier1_layout(opcode, cmd, cmd_size, &fixed_size, &payload_size);
+	gfx_result_t code = gfx_tier1_layout(header.opcode, cmd, cmd_size, &fixed_size, &payload_size);
 	if (code == GFX_ERROR_INVALID_RECORD_SIZE)
 		code = GFX_ERROR_INVALID_COMMAND_SIZE;
 	if (code == GFX_OK && fixed_size != cmd_size)
@@ -117,12 +119,12 @@ gfx_result_t gfx_tier1_stream_push(gfx_tier1_stream_t *stream, uint16_t opcode, 
 	gfx_handle_t       window = raw->frame_window;
 	gfx_tier1_pass_t   pass   = stream->pass;
 	if (code == GFX_OK)
-		code = gfx_tier1_transition(opcode, flags, cmd, &state, &window, &pass);
+		code = gfx_tier1_transition(header.opcode, header.flags, cmd, &state, &window, &pass);
 	if (code != GFX_OK) {
 		raw->error = code;
 		return code;
 	}
-	code = gfx_stream_push_unsafe(raw, opcode, flags, cmd, cmd_size, extra, extra_size);
+	code = gfx_stream_push_unsafe(raw, cmd, cmd_size, extra, extra_size);
 	if (code == GFX_OK) {
 		raw->state        = state;
 		raw->frame_window = window;
