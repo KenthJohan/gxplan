@@ -15,26 +15,55 @@ extern "C" {
 
 /** Tier 1 high-level opcode values. */
 enum {
-	GFX_OP_HL_PASS_BEGIN = GFX_OP_TIER1_MIN, ///< Begins a high-level render pass and clears the selected color target.
-	GFX_OP_HL_DRAW,                          ///< Draws a vertex range with a pipeline and vertex buffer.
-	GFX_OP_HL_PASS_END                       ///< Ends the current high-level render pass.
+	GFX_OP_HL_PASS_DEFINE = GFX_OP_TIER1_MIN, ///< Define a pass within the submission.
+	GFX_OP_HL_DRAW_PACKET,                    ///< Submit a draw to a pass.
+	GFX_OP_HL_FRAME_SUBMIT_ALL                ///< Finalize the submission.
 };
 
-/** Payload for #GFX_OP_HL_PASS_BEGIN. */
+/** Payload for #GFX_OP_HL_PASS_DEFINE. */
 typedef struct {
 	gfx_cmd_header_t header;        ///< Common command record header.
+	gfx_handle_t     pass_id;       ///< Nonzero identifier unique within the submission.
+	gfx_handle_t     window_id;     ///< Nonzero target window handle.
+	uint32_t         pass_order;    ///< Order within the window; unique for that window.
 	gfx_handle_t     color_target;  ///< Nonzero color target handle to clear and store to.
 	float            clear_rgba[4]; ///< RGBA clear components. Every component must be finite.
-} gfx_hl_pass_begin_t;
+} gfx_hl_pass_define_t;
 
-/** Payload for #GFX_OP_HL_DRAW. */
+/** Payload for #GFX_OP_HL_DRAW_PACKET. */
 typedef struct {
 	gfx_cmd_header_t header;           ///< Common command record header.
+	gfx_handle_t     pass_id;          ///< Nonzero identifier of a defined pass.
 	gfx_handle_t     pipeline_id;      ///< Nonzero pipeline handle.
 	gfx_handle_t     vertex_buffer_id; ///< Nonzero vertex-buffer handle.
 	uint32_t         first_vertex;     ///< Zero-based first vertex.
 	uint32_t         vertex_count;     ///< Positive number of vertices to draw.
-} gfx_hl_draw_t;
+} gfx_hl_draw_packet_t;
+
+/** #GFX_OP_HL_FRAME_SUBMIT_ALL has only a gfx_cmd_header_t payload. */
+
+/** Caller-owned scratch arrays of input offsets. Contents are unspecified
+ * after validation or compilation. Arrays must not overlap each other, input,
+ * the data table, output, source map, or their metadata. Nonempty arrays must
+ * be correctly aligned for uint32_t. NULL is allowed for zero capacity.
+ */
+typedef struct {
+	uint32_t *passes;         ///< Aligned storage for pass offsets.
+	uint32_t pass_capacity;   ///< Number of pass offsets available.
+	uint32_t *draws;          ///< Aligned storage for draw offsets.
+	uint32_t draw_capacity;   ///< Number of draw offsets available.
+} gfx_tier1_workspace_t;
+
+/** Scratch array capacities required by a structurally framed input. */
+typedef struct {
+	uint32_t passes;
+	uint32_t draws;
+} gfx_tier1_workspace_size_t;
+
+/** Count high-level records to size workspace; this does not validate their
+ * payloads, ordering, or references. The input must remain unchanged.
+ */
+gfx_validation_result_t gfx_tier1_workspace_size(const void *input, uint32_t size, gfx_tier1_workspace_size_t *required);
 
 /** Mapping from one compiled output record to its originating Tier 1 record. */
 typedef struct {
@@ -68,10 +97,16 @@ typedef struct {
  *
  * @param input Tier 1 stream bytes.
  * @param size Number of bytes in input.
+ * Prefix data, resource and window commands are ordered and precede render
+ * records. Pass definitions and draw packets may be interleaved or refer
+ * forward to a pass. A single submit-all header must terminate the stream.
+ * Draw order within each pass is input order.
+ *
  * @param table Caller-owned, non-overlapping data-ID scratch table.
+ * @param workspace Caller-owned, non-overlapping workspace.
  * @return Validation status, and for failures the byte offset and opcode.
  */
-gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx_data_table_t table);
+gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx_data_table_t table, gfx_tier1_workspace_t workspace);
 
 /** Compile a validated Tier 1 stream into an executable Tier 2 stream.
  *
@@ -80,8 +115,10 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
  * unchanged until execution and error handling complete. Output storage must
  * be non-NULL. Compilation resets output before use. On failure,
  * any supplied output is logically empty and any supplied compiled descriptor
- * is zeroed. Map backing bytes are unspecified on failure. No backend calls
- * are made. End-of-input errors use input size and UINT16_MAX.
+ * is zeroed, except that invalid workspace or storage ranges can be rejected
+ * before modifying output or descriptor storage. Map backing bytes are
+ * unspecified on failure. No backend calls are made. End-of-input errors use
+ * input size and UINT16_MAX.
  *
  * @param input Tier 1 stream bytes.
  * @param size Number of bytes in input.
@@ -90,9 +127,10 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
  * @param map_capacity Number of source-map entries available in map.
  * @param compiled Output descriptor for the compiled stream.
  * @param table Caller-owned, non-overlapping data-ID scratch table.
+ * @param workspace Caller-owned, non-overlapping workspace.
  * @return GFX_OK on success, or the first validation or compilation error.
  */
-gfx_validation_result_t gfx_tier1_compile(const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, gfx_compiled_stream_t *compiled, gfx_data_table_t table);
+gfx_validation_result_t gfx_tier1_compile(const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, gfx_compiled_stream_t *compiled, gfx_data_table_t table, gfx_tier1_workspace_t workspace);
 
 /** Validate a compiled descriptor, its stream, source map, and seal.
  *

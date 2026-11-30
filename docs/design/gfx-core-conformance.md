@@ -275,69 +275,48 @@ The generic execution engine MUST NOT add or remove records and MUST NOT know SD
 
 ## 11. Tier 1 core profile
 
-The Tier 1 core profile is the existing adopted high-level subset:
+The Tier 1 core profile is a frame-scoped collection:
 
-- `GFX_OP_HL_PASS_BEGIN`
-- `GFX_OP_HL_DRAW`
-- `GFX_OP_HL_PASS_END`
+- `GFX_OP_HL_PASS_DEFINE` declares a nonzero pass ID, window and color target,
+  a pass order unique within that window, and four finite clear components.
+  Pass IDs MUST be unique in the collection.
+- `GFX_OP_HL_DRAW_PACKET` references a defined nonzero pass ID and nonzero
+  pipeline and vertex-buffer handles. Vertex count MUST be positive, and
+  first vertex and vertex count MUST be at most `INT32_MAX`.
+- `GFX_OP_HL_FRAME_SUBMIT_ALL` terminates the collection exactly once.
+  Nothing may follow it.
 
-All three records MUST have zero high-level flags.
+All three records MUST have zero flags. Draw packets and pass definitions MAY
+be interleaved, and packets MAY precede their pass definition. A missing pass,
+duplicate pass ID, or duplicate order within a window MUST be rejected.
+These failures report `GFX_ERROR_INVALID_HANDLE` at the offending draw or
+later conflicting pass definition. A missing submit-all reports
+`GFX_ERROR_INVALID_ORDER` at the end of input with opcode `UINT16_MAX`;
+a record following submit-all reports an error at that record.
 
-### 11.1 Tier 1 pass begin
+An ordered prefix MAY contain `LL_NOP`, `LL_DATA`, window lifecycle and
+resource lifecycle commands. Data definitions precede their uses. All prefix
+records MUST precede the first high-level pass or draw. Raw low-level frames,
+passes, bindings and draws are not valid Tier 1 prefix records. A terminated
+collection with no passes is valid.
 
-`GFX_OP_HL_PASS_BEGIN` MUST:
-
-- occur in `IN_FRAME`;
-- not be nested inside a pass;
-- specify a nonzero color target handle;
-- specify four finite clear components; and
-- begin a high-level pass.
-
-A high-level pass MUST target the frame window's presentation color target through the lowering rules. The pass MUST clear and store that color target.
-
-### 11.2 Tier 1 draw
-
-`GFX_OP_HL_DRAW` MUST:
-
-- occur only inside a high-level pass;
-- specify nonzero pipeline and vertex-buffer handles;
-- specify a positive vertex count; and
-- keep `first_vertex` and `vertex_count` at or below `INT32_MAX`.
-
-Draw order MUST be Tier 1 submission order.
-
-### 11.3 Tier 1 pass end
-
-`GFX_OP_HL_PASS_END` MUST occur only inside a high-level pass and MUST end that pass.
-
-An empty high-level pass MUST perform its clear and store operations and remain observable when the frame has a drawable. The skipped-frame rule in section 9 applies when no drawable is available.
-
-### 11.4 Mixed Tier 1 streams
-
-A valid Tier 1 stream MUST contain complete frames.
-
-Resource and window operations MUST remain outside frames. Tier 1 is more restrictive than Tier 2 structural validation.
-
-A raw low-level pass MUST be treated as a complete low-level pass block. A high-level pass MUST NOT be nested in or mixed with a raw low-level pass.
-
-Known low-level records MAY appear outside both pass kinds, subject to the Tier 1 frame restriction above and Tier 2 ordering and data rules. `LL_DATA` MAY appear anywhere without changing pass state.
-
-Unknown Tier 1 opcodes, or Tier 1 payload formats not adopted by the conformance profile, MUST be unsupported.
-
-Structural Tier 1 acceptance MUST NOT imply backend resource compatibility or backend opcode support.
+Each pass MUST target its window's presentation color target and clear and
+store it. Empty passes remain observable; section 9 applies to skipped frames.
+Structural acceptance does not imply backend resource compatibility or opcode
+support. Unknown Tier 1 opcodes remain unsupported.
 
 ## 12. Tier 1 lowering
 
 Tier 1 lowering MUST be a pure transformation with no backend calls.
 
-The lowering rules for the core profile are:
-
-| Tier 1 record | Tier 2 output |
-|---|---|
-| `HL_PASS_BEGIN` | `LL_PASS_BEGIN` with `color_tex_id` and `clear_rgba` copied from the input, `clear_flags = GFX_CLEAR_COLOR`, and `depth_tex_id` and `clear_depth` zero |
-| `HL_DRAW` | `LL_BIND_PIPELINE` with the input pipeline, `LL_BIND_VBUFFER` with the input vertex buffer and zero slot and byte offset, and `LL_DRAW` with the input first vertex and vertex count |
-| `HL_PASS_END` | `LL_PASS_END` |
-| Known low-level record | unchanged opcode, flags, fixed layout, and payload |
+The ordered prefix is copied unchanged. The compiler emits windows in
+ascending window ID order, one complete frame per window, and passes within
+each window in ascending pass order. Each defined pass emits `LL_PASS_BEGIN`
+with its target and clear color, `GFX_CLEAR_COLOR`, and zero depth fields,
+followed by its draws and `LL_PASS_END`. Each draw emits `LL_BIND_PIPELINE`,
+`LL_BIND_VBUFFER` with zero slot and offset, and `LL_DRAW` with its input
+vertex range. Draws within a pass retain submission order; duplicate draws are
+not removed. Submit-all emits no record.
 
 Tier 2 records emitted from high-level records MUST have zero flags. The output stream MUST be a complete valid Tier 2 stream.
 
@@ -347,15 +326,22 @@ Lowering MUST preserve source identity for every emitted record. The source map 
 - originating Tier 1 byte offset; and
 - originating Tier 1 opcode.
 
-One Tier 1 record MAY map to multiple consecutive Tier 2 records.
+One Tier 1 record MAY map to multiple Tier 2 records. Generated frame records
+map to the earliest input pass definition for that window, pass begin/end to
+their pass definition, draw-related records to their draw packet, and copied
+prefix records to themselves. Mapped input offsets need not be monotonic.
 
 After lowering, the implementation MUST structurally validate the output Tier 2 stream.
 
-If lowering or final Tier 2 validation fails:
+If lowering or final Tier 2 validation fails after storage arguments have been
+accepted:
 
 - no output stream MUST remain logically published;
 - the compiled descriptor MUST be zeroed; and
 - source-map contents are unspecified.
+
+Invalid overlapping or otherwise unusable storage ranges MAY be rejected
+before modifying output or descriptor storage.
 
 ## 13. Compiled Tier 1 execution
 
@@ -363,7 +349,7 @@ Before executing a compiled Tier 1 stream, gfx MUST validate:
 
 - the compiled descriptor;
 - compiled Tier 2 structure;
-- source-map shape and monotonicity;
+- source-map shape and input bounds;
 - map entries against output record offsets; and
 - compiled seal or mutation state.
 
@@ -519,7 +505,8 @@ A test MUST assert primary result code, byte offset, opcode, lifecycle state, an
 The following suites provide the current executable conformance evidence:
 
 - [`GfxValidator.c`](../../vendor/gfx/tests/src/GfxValidator.c): structural validation, preflight, execution, and failure locations.
-- [`GfxTier1.c`](../../vendor/gfx/tests/src/GfxTier1.c): Tier 1 lowering, mixed passes, lifecycle validation, capacity, and source mapping.
+- [`GfxTier1.c`](../../vendor/gfx/tests/src/GfxTier1.c): fragmented submissions,
+  grouping, prefix validation, capacity, and source mapping.
 - [`GfxGpu.c`](../../vendor/gfx/tests/src/GfxGpu.c): SDL GPU resource, frame, upload, handle, and backend behavior.
 
 Implementation changes affecting a normative requirement MUST update the specification and the corresponding conformance test in the same change.

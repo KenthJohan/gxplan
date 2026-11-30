@@ -16,9 +16,14 @@ static unsigned fail_map_at;
 static unsigned draw_call_count;
 static Uint32 last_vertex_count;
 static Uint32 last_first_vertex;
+static Uint32 draw_history[16];
+static SDL_Window *acquire_history[16];
+static unsigned acquire_count;
 
 static void test_draw(SDL_GPURenderPass *pass, Uint32 vertex_count, Uint32 instance_count, Uint32 first_vertex, Uint32 first_instance)
 {
+	if (draw_call_count < sizeof(draw_history) / sizeof(draw_history[0]))
+		draw_history[draw_call_count] = first_vertex;
 	draw_call_count++;
 	last_vertex_count = vertex_count;
 	last_first_vertex = first_vertex;
@@ -27,6 +32,9 @@ static void test_draw(SDL_GPURenderPass *pass, Uint32 vertex_count, Uint32 insta
 
 static bool test_acquire(SDL_GPUCommandBuffer *command, SDL_Window *window, SDL_GPUTexture **texture, Uint32 *width, Uint32 *height)
 {
+	if (acquire_count < sizeof(acquire_history) / sizeof(acquire_history[0]))
+		acquire_history[acquire_count] = window;
+	acquire_count++;
 	if (acquire_mode == 1) {
 		*texture = NULL;
 		*width = *height = 0;
@@ -131,21 +139,20 @@ static gfx_execution_result_t execute_baseline_frame(gfx_backend_sdlgpu_t *backe
 	gfx_bytebuf_t output = {.buf = output_bytes, .capacity = sizeof(output_bytes)};
 	gfx_source_map_entry_t map[16];
 	gfx_compiled_stream_t compiled;
-	cmd_frame_t frame = {.window_id = WINDOW_ID};
-	gfx_hl_pass_begin_t pass = {.color_target = SWAPCHAIN_ID, .clear_rgba = {clear == 2 ? 0.25f : (float)clear, clear == 2 ? 0.5f : 1, clear == 2 ? 0.75f : (float)clear, 1}};
-	gfx_hl_draw_t draw = {.pipeline_id = PIPELINE_ID, .vertex_buffer_id = BUFFER_ID, .vertex_count = 3};
+	gfx_hl_pass_define_t pass = {.pass_id = 1, .window_id = WINDOW_ID, .color_target = SWAPCHAIN_ID, .clear_rgba = {clear == 2 ? 0.25f : (float)clear, clear == 2 ? 0.5f : 1, clear == 2 ? 0.75f : (float)clear, 1}};
+	gfx_hl_draw_packet_t draw = {.pass_id = 1, .pipeline_id = PIPELINE_ID, .vertex_buffer_id = BUFFER_ID, .vertex_count = 3};
 	gfx_cmd_header_t end = {0};
-	test_assert((frame.header.opcode = GFX_OP_LL_FRAME_BEGIN, (frame.header.byte_size = sizeof(frame), gfx_bytebuf_append(&input, &frame, sizeof(frame)))) == GFX_OK);
-	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, (pass.header.byte_size = sizeof(pass), gfx_bytebuf_append(&input, &pass, sizeof(pass)))) == GFX_OK);
+	uint32_t passes[1], draws[2];
+	gfx_tier1_workspace_t workspace = {passes, 1, draws, 2};
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_DEFINE, (pass.header.byte_size = sizeof(pass), gfx_bytebuf_append(&input, &pass, sizeof(pass)))) == GFX_OK);
 	if (draw_order) {
 		draw.first_vertex = draw_order > 0 ? 0 : 3;
-		test_assert((draw.header.opcode = GFX_OP_HL_DRAW, (draw.header.byte_size = sizeof(draw), gfx_bytebuf_append(&input, &draw, sizeof(draw)))) == GFX_OK);
+		test_assert((draw.header.opcode = GFX_OP_HL_DRAW_PACKET, (draw.header.byte_size = sizeof(draw), gfx_bytebuf_append(&input, &draw, sizeof(draw)))) == GFX_OK);
 		draw.first_vertex = draw_order > 0 ? 3 : 0;
-		test_assert((draw.header.opcode = GFX_OP_HL_DRAW, (draw.header.byte_size = sizeof(draw), gfx_bytebuf_append(&input, &draw, sizeof(draw)))) == GFX_OK);
+		test_assert((draw.header.opcode = GFX_OP_HL_DRAW_PACKET, (draw.header.byte_size = sizeof(draw), gfx_bytebuf_append(&input, &draw, sizeof(draw)))) == GFX_OK);
 	}
-	test_assert((end.opcode = GFX_OP_HL_PASS_END, (end.byte_size = sizeof(end), gfx_bytebuf_append(&input, &end, sizeof(end)))) == GFX_OK);
-	test_assert((frame.header.opcode = GFX_OP_LL_FRAME_END, (frame.header.byte_size = sizeof(frame), gfx_bytebuf_append(&input, &frame, sizeof(frame)))) == GFX_OK);
-	test_assert(gfx_tier1_compile(input_bytes, input.offset, &output, map, 16, &compiled, TEST_DATA_TABLE).code == GFX_OK);
+	test_assert((end.opcode = GFX_OP_HL_FRAME_SUBMIT_ALL, (end.byte_size = sizeof(end), gfx_bytebuf_append(&input, &end, sizeof(end)))) == GFX_OK);
+	test_assert(gfx_tier1_compile(input_bytes, input.offset, &output, map, 16, &compiled, TEST_DATA_TABLE, workspace).code == GFX_OK);
 	return gfx_backend_sdlgpu_execute_compiled(backend, &compiled, TEST_DATA_TABLE).execution;
 }
 
@@ -353,19 +360,18 @@ void GfxGpu_test_tier1(void)
 	test_assert(record_setup(&setup) == GFX_OK);
 	check(execute_stream(backend, &setup));
 
-	cmd_frame_t f = {.window_id = WINDOW_ID};
-	gfx_hl_pass_begin_t pass = {.color_target = SWAPCHAIN_ID, .clear_rgba = {0.08f, 0.1f, 0.15f, 1}};
-	gfx_hl_draw_t draw = {.pipeline_id = PIPELINE_ID, .vertex_buffer_id = BUFFER_ID, .vertex_count = 3};
+	gfx_hl_pass_define_t pass = {.pass_id = 1, .window_id = WINDOW_ID, .color_target = SWAPCHAIN_ID, .clear_rgba = {0.08f, 0.1f, 0.15f, 1}};
+	gfx_hl_draw_packet_t draw = {.pass_id = 1, .pipeline_id = PIPELINE_ID, .vertex_buffer_id = BUFFER_ID, .vertex_count = 3};
 	gfx_cmd_header_t end = {0};
-	test_assert((f.header.opcode = GFX_OP_LL_FRAME_BEGIN, (f.header.byte_size = sizeof(f), gfx_bytebuf_append(&input, &f, sizeof(f)))) == GFX_OK);
-	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, (pass.header.byte_size = sizeof(pass), gfx_bytebuf_append(&input, &pass, sizeof(pass)))) == GFX_OK);
+	uint32_t passes[1], draws[1];
+	gfx_tier1_workspace_t workspace = {passes, 1, draws, 1};
 	uint32_t in_pass_offset = input.offset, in_pass_id;
 	const uint32_t in_pass_data = 0x12345678;
 	test_assert(test_data_append(&input, &in_pass_data, sizeof(in_pass_data), &in_pass_id) == GFX_OK);
-	test_assert((draw.header.opcode = GFX_OP_HL_DRAW, (draw.header.byte_size = sizeof(draw), gfx_bytebuf_append(&input, &draw, sizeof(draw)))) == GFX_OK);
-	test_assert((end.opcode = GFX_OP_HL_PASS_END, (end.byte_size = sizeof(end), gfx_bytebuf_append(&input, &end, sizeof(end)))) == GFX_OK);
-	test_assert((f.header.opcode = GFX_OP_LL_FRAME_END, (f.header.byte_size = sizeof(f), gfx_bytebuf_append(&input, &f, sizeof(f)))) == GFX_OK);
-	test_assert(gfx_tier1_compile(input_bytes, input.offset, &output, map, 16, &compiled, TEST_DATA_TABLE).code == GFX_OK);
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_DEFINE, (pass.header.byte_size = sizeof(pass), gfx_bytebuf_append(&input, &pass, sizeof(pass)))) == GFX_OK);
+	test_assert((draw.header.opcode = GFX_OP_HL_DRAW_PACKET, (draw.header.byte_size = sizeof(draw), gfx_bytebuf_append(&input, &draw, sizeof(draw)))) == GFX_OK);
+	test_assert((end.opcode = GFX_OP_HL_FRAME_SUBMIT_ALL, (end.byte_size = sizeof(end), gfx_bytebuf_append(&input, &end, sizeof(end)))) == GFX_OK);
+	test_assert(gfx_tier1_compile(input_bytes, input.offset, &output, map, 16, &compiled, TEST_DATA_TABLE, workspace).code == GFX_OK);
 	draw_call_count = 0;
 	submit_count = 0;
 	gfx_data_entry_t entries[16] = {{0}};
@@ -379,8 +385,8 @@ void GfxGpu_test_tier1(void)
 	test_assert(result.execution.skipped_frames == 0 && draw_call_count == 1 && submit_count == 1);
 	test_assert(last_vertex_count == 3 && last_first_vertex == 0);
 	test_assert(entries[in_pass_id].defined && entries[in_pass_id].size == sizeof(in_pass_data));
-	test_assert(map[2].input_offset == in_pass_offset && map[2].input_opcode == GFX_OP_LL_DATA);
-	test_assert(entries[in_pass_id].bytes == compiled.bytes + map[2].output_offset + sizeof(cmd_data_t));
+	test_assert(map[0].input_offset == in_pass_offset && map[0].input_opcode == GFX_OP_LL_DATA);
+	test_assert(entries[in_pass_id].bytes == compiled.bytes + map[0].output_offset + sizeof(cmd_data_t));
 	test_assert(memcmp(entries[in_pass_id].bytes, &in_pass_data, sizeof(in_pass_data)) == 0);
 
 	map[2].input_offset++;
@@ -391,16 +397,65 @@ void GfxGpu_test_tier1(void)
 
 	input.offset = 0;
 	draw.vertex_buffer_id = 999;
-	test_assert((f.header.opcode = GFX_OP_LL_FRAME_BEGIN, (f.header.byte_size = sizeof(f), gfx_bytebuf_append(&input, &f, sizeof(f)))) == GFX_OK);
-	test_assert((pass.header.opcode = GFX_OP_HL_PASS_BEGIN, (pass.header.byte_size = sizeof(pass), gfx_bytebuf_append(&input, &pass, sizeof(pass)))) == GFX_OK);
-	test_assert((draw.header.opcode = GFX_OP_HL_DRAW, (draw.header.byte_size = sizeof(draw), gfx_bytebuf_append(&input, &draw, sizeof(draw)))) == GFX_OK);
-	test_assert((end.opcode = GFX_OP_HL_PASS_END, (end.byte_size = sizeof(end), gfx_bytebuf_append(&input, &end, sizeof(end)))) == GFX_OK);
-	test_assert((f.header.opcode = GFX_OP_LL_FRAME_END, (f.header.byte_size = sizeof(f), gfx_bytebuf_append(&input, &f, sizeof(f)))) == GFX_OK);
-	test_assert(gfx_tier1_compile(input_bytes, input.offset, &output, map, 16, &compiled, TEST_DATA_TABLE).code == GFX_OK);
+	test_assert((pass.header.opcode = GFX_OP_HL_PASS_DEFINE, (pass.header.byte_size = sizeof(pass), gfx_bytebuf_append(&input, &pass, sizeof(pass)))) == GFX_OK);
+	test_assert((draw.header.opcode = GFX_OP_HL_DRAW_PACKET, (draw.header.byte_size = sizeof(draw), gfx_bytebuf_append(&input, &draw, sizeof(draw)))) == GFX_OK);
+	test_assert((end.opcode = GFX_OP_HL_FRAME_SUBMIT_ALL, (end.byte_size = sizeof(end), gfx_bytebuf_append(&input, &end, sizeof(end)))) == GFX_OK);
+	test_assert(gfx_tier1_compile(input_bytes, input.offset, &output, map, 16, &compiled, TEST_DATA_TABLE, workspace).code == GFX_OK);
 	result = gfx_backend_sdlgpu_execute_compiled(backend, &compiled, TEST_DATA_TABLE);
 	test_assert(result.execution.code == GFX_ERROR_INVALID_HANDLE && result.execution.opcode == GFX_OP_LL_BIND_VBUFFER);
-	test_assert(result.input_opcode == GFX_OP_HL_DRAW && result.input_offset == map[3].input_offset);
+	test_assert(result.input_opcode == GFX_OP_HL_DRAW_PACKET && result.input_offset == map[3].input_offset);
 #undef PUSH_TIER1
+	gfx_backend_sdlgpu_destroy(backend);
+}
+
+void GfxGpu_test_tier1_multiple_windows(void)
+{
+	uint8_t bytes[16384], output_bytes[2048];
+	gfx_bytebuf_t stream = {bytes, 0, sizeof(bytes)}, output = {output_bytes, 0, sizeof(output_bytes)};
+	gfx_backend_sdlgpu_t *backend = make_backend();
+	test_assert(record_baseline_setup(&stream) == GFX_OK);
+	check(execute_stream(backend, &stream));
+	stream.offset = 0;
+	const char title[] = "second window";
+	const gfx_vertex_attr_t attrs[] = {
+		{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)},
+		{.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}
+	};
+	cmd_window_create_t window = {.window_id = 9, .swapchain_tex_id = 10, .width = 64, .height = 64, .present_mode = GFX_PRESENT_VSYNC};
+	cmd_pipeline_create_t pipeline = {.pipeline_id = 11, .vs_id = VS_ID, .fs_id = FS_ID, .target_window_id = 9, .vertex_stride = sizeof(vertex_t), .attr_count = 2, .topology = GFX_TOPOLOGY_TRIANGLES, .cull_mode = GFX_CULL_NONE, .depth_test = GFX_DEPTH_OFF, .blend_mode = GFX_BLEND_OPAQUE};
+	test_assert(test_data_command_append(&stream, &window, sizeof(window), &window.title_data_id, title, sizeof(title) - 1, GFX_OP_LL_WINDOW_CREATE) == GFX_OK);
+	test_assert(test_data_command_append(&stream, &pipeline, sizeof(pipeline), &pipeline.attrs_data_id, attrs, sizeof(attrs), GFX_OP_LL_PIPELINE_CREATE) == GFX_OK);
+	check(execute_stream(backend, &stream));
+
+	stream.offset = 0;
+	gfx_hl_pass_define_t pass1 = {.header = {GFX_OP_HL_PASS_DEFINE, 0, sizeof(pass1)}, .pass_id = 1, .window_id = WINDOW_ID, .color_target = SWAPCHAIN_ID, .clear_rgba = {0, 0, 0, 1}};
+	gfx_hl_pass_define_t pass2 = {.header = {GFX_OP_HL_PASS_DEFINE, 0, sizeof(pass2)}, .pass_id = 2, .window_id = 9, .color_target = 10, .clear_rgba = {0, 0, 0, 1}};
+	gfx_hl_draw_packet_t draw = {.header = {GFX_OP_HL_DRAW_PACKET, 0, sizeof(draw)}, .pass_id = 1, .pipeline_id = PIPELINE_ID, .vertex_buffer_id = BUFFER_ID, .vertex_count = 3};
+	gfx_cmd_header_t end = {GFX_OP_HL_FRAME_SUBMIT_ALL, 0, sizeof(end)};
+	test_assert(gfx_bytebuf_append(&stream, &pass1, sizeof(pass1)) == GFX_OK);
+	test_assert(gfx_bytebuf_append(&stream, &draw, sizeof(draw)) == GFX_OK);
+	test_assert(gfx_bytebuf_append(&stream, &pass2, sizeof(pass2)) == GFX_OK);
+	draw.pass_id = 2;
+	draw.pipeline_id = 11;
+	draw.first_vertex = 3;
+	test_assert(gfx_bytebuf_append(&stream, &draw, sizeof(draw)) == GFX_OK);
+	draw.pass_id = 1;
+	draw.pipeline_id = PIPELINE_ID;
+	test_assert(gfx_bytebuf_append(&stream, &draw, sizeof(draw)) == GFX_OK);
+	test_assert(gfx_bytebuf_append(&stream, &end, sizeof(end)) == GFX_OK);
+	uint32_t passes[2], draws[3];
+	gfx_tier1_workspace_t work = {passes, 2, draws, 3};
+	gfx_source_map_entry_t map[24];
+	gfx_compiled_stream_t compiled;
+	test_assert(gfx_tier1_compile(bytes, stream.offset, &output, map, 24, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	acquire_mode = 0;
+	acquire_count = draw_call_count = submit_count = 0;
+	gfx_compiled_execution_result_t result = gfx_backend_sdlgpu_execute_compiled(backend, &compiled, TEST_DATA_TABLE);
+	check(result.execution);
+	test_assert(result.execution.skipped_frames == 0);
+	test_assert(acquire_count == 2 && submit_count == 2 && draw_call_count == 3);
+	test_assert(acquire_history[0] == backend->windows[WINDOW_ID].window && acquire_history[1] == backend->windows[9].window);
+	test_assert(draw_history[0] == 0 && draw_history[1] == 3 && draw_history[2] == 3);
 	gfx_backend_sdlgpu_destroy(backend);
 }
 

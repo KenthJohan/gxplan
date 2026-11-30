@@ -69,11 +69,18 @@ redundant state changes or batch compatible draws only when doing so preserves
 the pass's declared ordering and rendering semantics.
 
 This unordered contract applies to render submissions, not arbitrary resource
-lifecycle operations. Resource creation, upload, and destruction remain
-dependency-ordered operations and must precede their uses; they are not moved
-across conflicting uses or lifetime boundaries. Data definitions must satisfy
-the data-reference rules of the operations that consume them. A collection
-that cannot be compiled without violating those dependencies is invalid.
+lifecycle operations. An ordered prefix may contain data, resource and window
+lifecycle operations and `LL_NOP`. Raw low-level frames, passes, bindings and
+draws are not permitted. Once the first pass definition or draw packet appears,
+no low-level operation is allowed. Prefix operations execute in input order
+before all generated frames, and data definitions precede their uses. To update
+resources between draws or tear them down after a frame, execute a separate
+stream. A submit-all with no pass definitions is valid.
+
+V1 preserves draw submission order and emits each draw's bindings. Pipeline
+sorting, batching, and redundant binding elimination are deferred. V1 pass
+definitions specify a swapchain color target and a finite clear color; passes
+always clear and store, including empty passes.
 
 V1 high-level passes target their declared window's swapchain, and pipelines
 must target that window. The SDL backend checks these conditions and buffer
@@ -81,22 +88,15 @@ bounds at runtime. Tier 2 remains a fully ordered stream: the compiler is
 responsible for translating the unordered Tier 1 collection into complete
 window frames, passes, state changes, and draws.
 
-The exact C layouts and sort-policy fields for these conceptual records must
-be specified before implementation. Until then, these semantics define the
-adopted design and do not claim that the current prototype accepts these
-records.
+The initial C layouts are defined in `gfx_tier1.h`. V1 preserves input order
+within each pass; additional sort-policy fields are not yet implemented.
 
-**IMPLEMENTED legacy prototype**
+**IMPLEMENTED**
 
-The current Tier 1 implementation still accepts the older ordered
-`HL_PASS_BEGIN` / `HL_DRAW` / `HL_PASS_END` stream. It validates sequential
-frame/pass transitions and compiles records in input order; it does not accept
-the collection records above, group by window, or reorder draws. This legacy
-behavior is implementation status, not the adopted Tier 1 submission contract.
-
-Low-level operations embedded in the current prototype are preserved in order.
-Unknown Tier 1 records remain unsupported, and structural acceptance does not
-imply that a backend supports every low-level command. The optional portable
+The Tier 1 compiler validates the collection and emits grouped Tier 2 frames.
+Low-level prefix operations are preserved in order. Unknown Tier 1 records
+remain unsupported, and structural acceptance does not imply that a backend
+supports every low-level command. The optional portable
 rendering baseline and its conformance evidence are specified in
 [gfx-core-conformance.md](./gfx-core-conformance.md); supporting its opcodes
 alone is not a baseline conformance claim.
@@ -111,9 +111,9 @@ coordinate conventions. This mapping is a target, not a verified backend.
 Records use a 4-byte padded in-process layout, not a portable wire format.
 Callers append initialized command bytes directly and define variable data in
 separate stream-local ID records. Callers provide separate non-overlapping
-input, output, source-map, and direct-indexed lookup-table storage. In the
-current ordered prototype, compilation copies data definitions and passthrough
-records. Input remains immutable during compilation; output and map remain
+input, output, source-map, direct-indexed lookup-table storage and workspace.
+Compilation copies data definitions and prefix records. Input remains immutable
+during compilation; output and map remain
 immutable through execution and error reporting. Compilation failure publishes
 no output or map. Backend preflight precedes side effects, but runtime errors
 are not transactional. The adopted unordered compiler maps every emitted record
@@ -121,9 +121,9 @@ to its originating input record; because compilation groups submissions,
 source-map input offsets need not be monotonic. End-of-collection failures
 have no originating record.
 
-**IMPLEMENTED legacy behavior**
+**IMPLEMENTED**
 
-`gfx_tier1_compile` compiles the current ordered Tier 1 prototype to a pure
+`gfx_tier1_compile` compiles the Tier 1 collection to a pure
 Tier 2 stream; `gfx_backend_sdlgpu_execute` remains Tier 2-only. Command
 serialization does not validate the input rules; compilation validates them
 before lowering. Output records carry a source map for
@@ -276,7 +276,7 @@ prove that a field maps 1:1:
 - Low-level structural validation and backend support preflight happen before
   record execution. Unsupported Tier 2 opcodes are reported with their byte
   offset and opcode.
-- `gfx_tier1_compile` implements the legacy ordered prototype; `apps/demo3`
+- `gfx_tier1_compile` implements the submission compiler; `apps/demo3`
   serializes commands into a byte buffer and compiles them. There is no SDL +
   OpenGL backend.
 
@@ -293,14 +293,11 @@ prove that a field maps 1:1:
 - A Tier 2-only executor must reject a complete high-level record in that range with
   `GFX_ERROR_UNSUPPORTED_OPCODE`, source offset, and opcode.
 - Rejection must occur after structural preflight and before any backend effect.
-- `HL_PASS_DEFINE`, `HL_DRAW_PACKET`, and `HL_FRAME_SUBMIT_ALL` are the adopted
-  conceptual v1 records. Their layouts and sorting-policy fields must be
-  specified before implementing the Tier 1 API.
+- `HL_PASS_DEFINE`, `HL_DRAW_PACKET`, and `HL_FRAME_SUBMIT_ALL` are the v1
+  records. The API does not yet expose configurable sorting policies.
 
 ### CONTRACT GAP
 
-- The current ordered prototype does not implement the adopted submission
-  collection, pass IDs, window grouping, or finalization behavior.
 - No instancing fields, pass output flags, or direct backend draw path exist.
 
 ### PROPOSALS NOT YET ADOPTED

@@ -1,24 +1,84 @@
 #include "gfx_tier1_internal.h"
-#include "gfx_validate_internal.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
+
+static gfx_result_t array_bytes(uint32_t count, size_t element, size_t *bytes)
+{
+	if (count && element > SIZE_MAX / count)
+		return GFX_ERROR_SIZE_OVERFLOW;
+	*bytes = (size_t)count * element;
+	return GFX_OK;
+}
+
+gfx_result_t gfx_tier1_ranges_disjoint(const void *a, size_t a_size, const void *b, size_t b_size)
+{
+	if (!a_size || !b_size)
+		return GFX_OK;
+	if (!a || !b)
+		return GFX_ERROR_INVALID_ARGUMENT;
+	uintptr_t first = (uintptr_t)a, second = (uintptr_t)b;
+	if (a_size > UINTPTR_MAX - first || b_size > UINTPTR_MAX - second)
+		return GFX_ERROR_SIZE_OVERFLOW;
+	return first < second + b_size && second < first + a_size ? GFX_ERROR_INVALID_ARGUMENT : GFX_OK;
+}
+
+gfx_result_t gfx_tier1_workspace_disjoint(gfx_tier1_workspace_t workspace, const void *ptr, size_t size)
+{
+	size_t passes, draws;
+	gfx_result_t code = array_bytes(workspace.pass_capacity, sizeof(*workspace.passes), &passes);
+	if (code != GFX_OK)
+		return code;
+	code = array_bytes(workspace.draw_capacity, sizeof(*workspace.draws), &draws);
+	if (code != GFX_OK)
+		return code;
+	code = gfx_tier1_ranges_disjoint(workspace.passes, passes, ptr, size);
+	return code != GFX_OK ? code : gfx_tier1_ranges_disjoint(workspace.draws, draws, ptr, size);
+}
+
+gfx_result_t gfx_tier1_workspace_check(gfx_tier1_workspace_t workspace, const void *input, uint32_t size, gfx_data_table_t table)
+{
+	const size_t alignment = offsetof(struct { char c; uint32_t value; }, value);
+	if ((!workspace.passes && workspace.pass_capacity) || (!workspace.draws && workspace.draw_capacity) ||
+	    (workspace.pass_capacity && (uintptr_t)workspace.passes % alignment) ||
+	    (workspace.draw_capacity && (uintptr_t)workspace.draws % alignment))
+		return GFX_ERROR_INVALID_ARGUMENT;
+	size_t passes, draws, entries;
+	gfx_result_t code = array_bytes(workspace.pass_capacity, sizeof(*workspace.passes), &passes);
+	if (code != GFX_OK)
+		return code;
+	code = array_bytes(workspace.draw_capacity, sizeof(*workspace.draws), &draws);
+	if (code != GFX_OK)
+		return code;
+	code = array_bytes(table.capacity, sizeof(*table.entries), &entries);
+	if (code != GFX_OK)
+		return code;
+	code = gfx_tier1_ranges_disjoint(input, size, table.entries, entries);
+	if (code != GFX_OK)
+		return code;
+	code = gfx_tier1_ranges_disjoint(workspace.passes, passes, workspace.draws, draws);
+	if (code != GFX_OK)
+		return code;
+	code = gfx_tier1_workspace_disjoint(workspace, input, size);
+	return code != GFX_OK ? code : gfx_tier1_workspace_disjoint(workspace, table.entries, entries);
+}
 
 static gfx_validation_result_t result(gfx_result_t code, uint32_t offset, uint16_t opcode)
 {
-	return (gfx_validation_result_t){ code, offset, opcode };
+	return (gfx_validation_result_t){code, offset, opcode};
 }
 
 gfx_result_t gfx_tier1_layout(uint16_t opcode, const void *cmd, uint32_t available, uint32_t *fixed_size, uint64_t *payload_size)
 {
 	switch (opcode) {
-	case GFX_OP_HL_PASS_BEGIN:
-		*fixed_size = sizeof(gfx_hl_pass_begin_t);
+	case GFX_OP_HL_PASS_DEFINE:
+		*fixed_size = sizeof(gfx_hl_pass_define_t);
 		break;
-	case GFX_OP_HL_DRAW:
-		*fixed_size = sizeof(gfx_hl_draw_t);
+	case GFX_OP_HL_DRAW_PACKET:
+		*fixed_size = sizeof(gfx_hl_draw_packet_t);
 		break;
-	case GFX_OP_HL_PASS_END:
+	case GFX_OP_HL_FRAME_SUBMIT_ALL:
 		*fixed_size = sizeof(gfx_cmd_header_t);
 		break;
 	default:
@@ -28,96 +88,122 @@ gfx_result_t gfx_tier1_layout(uint16_t opcode, const void *cmd, uint32_t availab
 	return available < *fixed_size ? GFX_ERROR_INVALID_RECORD_SIZE : GFX_OK;
 }
 
-gfx_result_t gfx_tier1_transition(uint16_t opcode, uint16_t flags, const void *cmd, gfx_stream_state_t *state, gfx_handle_t *window, gfx_tier1_pass_t *pass)
+gfx_validation_result_t gfx_tier1_workspace_size(const void *input, uint32_t size, gfx_tier1_workspace_size_t *required)
 {
-	if (opcode == GFX_OP_LL_DATA)
-		return GFX_OK;
-	if (opcode >= GFX_OP_TIER1_MIN && opcode <= GFX_OP_TIER1_MAX) {
-		if (flags)
-			return GFX_ERROR_UNSUPPORTED_VALUE;
-		switch (opcode) {
-		case GFX_OP_HL_PASS_BEGIN: {
-			gfx_hl_pass_begin_t value;
-			memcpy(&value, cmd, sizeof(value));
-			if (*state != GFX_STREAM_IN_FRAME || *pass != GFX_TIER1_NO_PASS)
-				return GFX_ERROR_INVALID_ORDER;
-			if (!value.color_target)
-				return GFX_ERROR_INVALID_HANDLE;
-			for (unsigned i = 0; i < 4; i++)
-				if (!isfinite(value.clear_rgba[i]))
-					return GFX_ERROR_UNSUPPORTED_VALUE;
-			*state = GFX_STREAM_IN_PASS;
-			*pass  = GFX_TIER1_HIGH_PASS;
-			return GFX_OK;
-		}
-		case GFX_OP_HL_DRAW: {
-			gfx_hl_draw_t value;
-			memcpy(&value, cmd, sizeof(value));
-			if (*pass != GFX_TIER1_HIGH_PASS)
-				return GFX_ERROR_INVALID_ORDER;
-			if (!value.pipeline_id || !value.vertex_buffer_id)
-				return GFX_ERROR_INVALID_HANDLE;
-			if (!value.vertex_count || value.first_vertex > INT32_MAX || value.vertex_count > INT32_MAX)
-				return GFX_ERROR_UNSUPPORTED_VALUE;
-			return GFX_OK;
-		}
-		case GFX_OP_HL_PASS_END:
-			if (*pass != GFX_TIER1_HIGH_PASS)
-				return GFX_ERROR_INVALID_ORDER;
-			*state = GFX_STREAM_IN_FRAME;
-			*pass  = GFX_TIER1_NO_PASS;
-			return GFX_OK;
-		default:
-			return GFX_ERROR_UNSUPPORTED_OPCODE;
-		}
+	if (!required)
+		return result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
+	*required = (gfx_tier1_workspace_size_t){0};
+	gfx_cmd_iter_t iter = gfx_cmd_iter(input, size);
+	gfx_cmd_view_t cmd;
+	while (gfx_cmd_next(&iter, &cmd)) {
+		if (cmd.header.opcode == GFX_OP_HL_PASS_DEFINE)
+			required->passes++;
+		else if (cmd.header.opcode == GFX_OP_HL_DRAW_PACKET)
+			required->draws++;
 	}
-	if (*pass == GFX_TIER1_HIGH_PASS)
-		return GFX_ERROR_INVALID_ORDER;
-	if (*state != GFX_STREAM_OUTSIDE_FRAME &&
-	    ((opcode >= GFX_OP_LL_WINDOW_CREATE && opcode <= GFX_OP_LL_WINDOW_DESTROY) || (opcode >= GFX_OP_LL_BUFFER_CREATE && opcode <= GFX_OP_LL_PIPELINE_DESTROY)))
-		return GFX_ERROR_INVALID_ORDER;
-	gfx_result_t code = gfx_command_transition(opcode, cmd, state, window);
-	if (code != GFX_OK)
-		return code;
-	if (opcode == GFX_OP_LL_PASS_BEGIN)
-		*pass = GFX_TIER1_LOW_PASS;
-	else if (opcode == GFX_OP_LL_PASS_END)
-		*pass = GFX_TIER1_NO_PASS;
-	return GFX_OK;
+	return iter.result;
 }
 
-gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx_data_table_t table)
+static bool prefix_opcode(uint16_t opcode)
 {
-	gfx_cmd_iter_t     iter   = gfx_cmd_iter(input, size);
-	gfx_cmd_view_t     cmd;
-	gfx_stream_state_t state  = GFX_STREAM_OUTSIDE_FRAME;
-	gfx_handle_t       window = GFX_NULL_HANDLE;
-	gfx_tier1_pass_t   pass   = GFX_TIER1_NO_PASS;
+	return opcode == GFX_OP_LL_NOP || opcode == GFX_OP_LL_DATA ||
+	       (opcode >= GFX_OP_LL_WINDOW_CREATE && opcode <= GFX_OP_LL_WINDOW_DESTROY) ||
+	       (opcode >= GFX_OP_LL_BUFFER_CREATE && opcode <= GFX_OP_LL_PIPELINE_DESTROY);
+}
+
+gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx_data_table_t table, gfx_tier1_workspace_t workspace)
+{
+	gfx_cmd_iter_t iter = gfx_cmd_iter(input, size);
 	if (iter.result.code != GFX_OK)
 		return iter.result;
+	gfx_result_t check = gfx_tier1_workspace_check(workspace, input, size, table);
+	if (check != GFX_OK)
+		return result(check, 0, UINT16_MAX);
 	gfx_result_t reset = gfx_data_table_reset(table);
 	if (reset != GFX_OK)
 		return result(reset, 0, UINT16_MAX);
+	gfx_cmd_view_t cmd;
+	uint32_t pass_count = 0, draw_count = 0;
+	bool rendering = false, submitted = false;
 	while (gfx_cmd_next(&iter, &cmd)) {
-		uint32_t     fixed_size;
-		uint64_t     payload_size;
+		uint32_t fixed_size;
+		uint64_t payload_size;
 		gfx_result_t code = gfx_tier1_layout(cmd.header.opcode, cmd.bytes, cmd.header.byte_size, &fixed_size, &payload_size);
 		if (code != GFX_OK)
 			return result(code, cmd.offset, cmd.header.opcode);
 		if ((uint64_t)fixed_size + ((payload_size + 3u) & ~(uint64_t)3u) != cmd.header.byte_size)
 			return result(GFX_ERROR_INVALID_PAYLOAD_SIZE, cmd.offset, cmd.header.opcode);
-		code = gfx_data_record_validate(table, cmd.header.opcode, cmd.bytes);
-		if (code != GFX_OK)
-			return result(code, cmd.offset, cmd.header.opcode);
-		code = gfx_tier1_transition(cmd.header.opcode, cmd.header.flags, cmd.bytes, &state, &window, &pass);
-		if (code != GFX_OK)
-			return result(code, cmd.offset, cmd.header.opcode);
+		if (submitted)
+			return result(GFX_ERROR_INVALID_ORDER, cmd.offset, cmd.header.opcode);
+		if (cmd.header.opcode >= GFX_OP_TIER1_MIN && cmd.header.opcode <= GFX_OP_TIER1_MAX) {
+			if (cmd.header.flags)
+				return result(GFX_ERROR_UNSUPPORTED_VALUE, cmd.offset, cmd.header.opcode);
+			switch (cmd.header.opcode) {
+			case GFX_OP_HL_PASS_DEFINE: {
+				gfx_hl_pass_define_t pass;
+				memcpy(&pass, cmd.bytes, sizeof(pass));
+				if (!pass.pass_id || !pass.window_id || !pass.color_target)
+					return result(GFX_ERROR_INVALID_HANDLE, cmd.offset, cmd.header.opcode);
+				for (unsigned i = 0; i < 4; i++)
+					if (!isfinite(pass.clear_rgba[i]))
+						return result(GFX_ERROR_UNSUPPORTED_VALUE, cmd.offset, cmd.header.opcode);
+				for (uint32_t i = 0; i < pass_count; i++) {
+					gfx_hl_pass_define_t other;
+					memcpy(&other, (const uint8_t *)input + workspace.passes[i], sizeof(other));
+					if (pass.pass_id == other.pass_id || (pass.window_id == other.window_id && pass.pass_order == other.pass_order))
+						return result(GFX_ERROR_INVALID_HANDLE, cmd.offset, cmd.header.opcode);
+				}
+				if (pass_count == workspace.pass_capacity)
+					return result(GFX_ERROR_CAPACITY_EXCEEDED, cmd.offset, cmd.header.opcode);
+				workspace.passes[pass_count++] = cmd.offset;
+				rendering = true;
+				break;
+			}
+			case GFX_OP_HL_DRAW_PACKET: {
+				gfx_hl_draw_packet_t draw;
+				memcpy(&draw, cmd.bytes, sizeof(draw));
+				if (!draw.pass_id || !draw.pipeline_id || !draw.vertex_buffer_id)
+					return result(GFX_ERROR_INVALID_HANDLE, cmd.offset, cmd.header.opcode);
+				if (!draw.vertex_count || draw.first_vertex > INT32_MAX || draw.vertex_count > INT32_MAX)
+					return result(GFX_ERROR_UNSUPPORTED_VALUE, cmd.offset, cmd.header.opcode);
+				if (draw_count == workspace.draw_capacity)
+					return result(GFX_ERROR_CAPACITY_EXCEEDED, cmd.offset, cmd.header.opcode);
+				workspace.draws[draw_count++] = cmd.offset;
+				rendering = true;
+				break;
+			}
+			case GFX_OP_HL_FRAME_SUBMIT_ALL:
+				submitted = true;
+				break;
+			default:
+				return result(GFX_ERROR_UNSUPPORTED_OPCODE, cmd.offset, cmd.header.opcode);
+			}
+		} else {
+			if (rendering || !prefix_opcode(cmd.header.opcode))
+				return result(GFX_ERROR_INVALID_ORDER, cmd.offset, cmd.header.opcode);
+			code = gfx_data_record_validate(table, cmd.header.opcode, cmd.bytes);
+			if (code != GFX_OK)
+				return result(code, cmd.offset, cmd.header.opcode);
+		}
 	}
 	if (iter.result.code != GFX_OK)
 		return iter.result;
-	if (state == GFX_STREAM_IN_PASS)
-		return result(GFX_ERROR_INCOMPLETE_PASS, iter.offset, UINT16_MAX);
-	if (state == GFX_STREAM_IN_FRAME)
-		return result(GFX_ERROR_INCOMPLETE_FRAME, iter.offset, UINT16_MAX);
-	return result(GFX_OK, iter.offset, UINT16_MAX);
+	if (!submitted)
+		return result(GFX_ERROR_INVALID_ORDER, size, UINT16_MAX);
+	for (uint32_t i = 0; i < draw_count; i++) {
+		gfx_hl_draw_packet_t draw;
+		memcpy(&draw, (const uint8_t *)input + workspace.draws[i], sizeof(draw));
+		bool found = false;
+		for (uint32_t j = 0; j < pass_count; j++) {
+			gfx_hl_pass_define_t pass;
+			memcpy(&pass, (const uint8_t *)input + workspace.passes[j], sizeof(pass));
+			if (pass.pass_id == draw.pass_id) {
+				found = true;
+				break;
+			}
+		}
+		if (!found)
+			return result(GFX_ERROR_INVALID_HANDLE, workspace.draws[i], GFX_OP_HL_DRAW_PACKET);
+	}
+	return result(GFX_OK, size, UINT16_MAX);
 }

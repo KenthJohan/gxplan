@@ -45,6 +45,7 @@
             "testcases": [
                 "test_demo",
                 "test_tier1",
+                "test_tier1_multiple_windows",
                 "test_baseline",
                 "test_baseline_image",
                 "test_upload_batching",
