@@ -140,9 +140,6 @@ static gfx_result_t record_frame(gfx_bytebuf_t *stream)
 
 	cmd_frame_t frame_end       = frame;
 	frame_end.header.opcode     = GFX_OP_LL_FRAME_END;
-	cmd_data_t attrs_data       = {.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t) + sizeof(color_attrs)}, .id = ATTRS_DATA_ID, .size = sizeof(color_attrs)};
-	cmd_data_t red_raw          = {.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t) + sizeof(red)}, .id = RED_DATA_ID, .size = sizeof(red)};
-	cmd_data_t blue_raw         = {.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t) + sizeof(blue)}, .id = BLUE_DATA_ID, .size = sizeof(blue)};
 	pass.header                 = (gfx_cmd_header_t){.opcode = DEMO_OP_HL_PASS_DEFINE, .byte_size = sizeof(pass)};
 	color_layout.header         = (gfx_cmd_header_t){.opcode = DEMO_OP_HL_CREATE_VERTEX_LAYOUT, .byte_size = sizeof(color_layout)};
 	opaque_pipeline.header      = (gfx_cmd_header_t){.opcode = DEMO_OP_HL_PIPELINE_CREATE, .byte_size = sizeof(opaque_pipeline)};
@@ -153,29 +150,21 @@ static gfx_result_t record_frame(gfx_bytebuf_t *stream)
 	near_draw.header            = opaque_draw.header;
 	far_draw.header             = opaque_draw.header;
 	ordered_draw.header         = opaque_draw.header;
-	const uint8_t padding[3]    = {0};
-
-	if ((append_result = gfx_bytebuf_append(stream, &attrs_data, sizeof(attrs_data))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, color_attrs, sizeof(color_attrs))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, padding, (4 - (attrs_data.size & 3)) & 3)) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &color_layout, sizeof(color_layout))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &opaque_pipeline, sizeof(opaque_pipeline))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &transparent_pipeline, sizeof(transparent_pipeline))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &frame, sizeof(frame))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &pass, sizeof(pass))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &red_raw, sizeof(red_raw))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, red, sizeof(red))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, padding, (4 - (red_raw.size & 3)) & 3)) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &red_data, sizeof(red_data))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &opaque_draw, sizeof(opaque_draw))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &blue_raw, sizeof(blue_raw))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, blue, sizeof(blue))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, padding, (4 - (blue_raw.size & 3)) & 3)) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &blue_data, sizeof(blue_data))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &near_draw, sizeof(near_draw))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &far_draw, sizeof(far_draw))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &ordered_draw, sizeof(ordered_draw))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &frame_end, sizeof(frame_end))) != GFX_OK) {
+	if ((append_result = gfx_cmd_push_data(stream, ATTRS_DATA_ID, color_attrs, sizeof(color_attrs))) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &color_layout)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &opaque_pipeline)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &transparent_pipeline)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &frame)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &pass)) != GFX_OK ||
+	    (append_result = gfx_cmd_push_data(stream, RED_DATA_ID, red, sizeof(red))) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &red_data)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &opaque_draw)) != GFX_OK ||
+	    (append_result = gfx_cmd_push_data(stream, BLUE_DATA_ID, blue, sizeof(blue))) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &blue_data)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &near_draw)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &far_draw)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &ordered_draw)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &frame_end)) != GFX_OK) {
 		stream->offset = 0;
 		return append_result;
 	}

@@ -139,6 +139,11 @@ declared number of bytes and four-byte padding; padding bytes have no defined
 value. Callers MUST supply all declared data bytes: padding cannot prove whether
 the caller actually supplied a particular byte.
 
+For C-authored streams, `gfx_cmd_push` writes fixed commands using the
+caller-supplied header size; `gfx_cmd_push_data` writes data definitions with zero
+padding and an overflow-checked record size. Both append atomically and leave
+opcode-specific and stream lifecycle validation to the validators.
+
 A record with an unrecognized opcode MUST fail structural validation with `GFX_ERROR_UNKNOWN_OPCODE` in Tier 2 validation.
 
 Tier 2 validation MUST reject the Tier 1 reserved range `0x80–0xFF` with `GFX_ERROR_UNSUPPORTED_OPCODE`; Tier 1 validation and lowering MUST recognize only the Tier 1 opcodes in their core or adopted profile.

@@ -5,11 +5,30 @@
 #include "gfx_commands.h"
 #include <stdbool.h>
 
-/** @file Command stream iteration. */
+/** @file Command stream construction and iteration. */
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** Append a fixed-size command using its header's byte_size.
+ * The command must point to a complete header followed by at least byte_size
+ * accessible bytes in total. The caller must set byte_size to the correct
+ * four-byte-aligned command size. It must not be a GFX_OP_LL_DATA record.
+ * Opcode-specific validation is separate.
+ * The buffer offset must be four-byte aligned. The command and its bytes
+ * must not overlap destination storage or buffer metadata.
+ * On failure, destination contents and offset remain unchanged.
+ */
+gfx_result_t gfx_cmd_push(gfx_bytebuf_t *stream, const void *command);
+
+/** Append a data record with zero padding to a four-byte boundary.
+ * id must be nonzero; bytes may be NULL only if size is zero. IDs must be
+ * unique within the stream. The buffer offset must be four-byte aligned.
+ * Source bytes must not overlap destination storage or buffer metadata.
+ * On failure, destination contents and offset remain unchanged.
+ */
+gfx_result_t gfx_cmd_push_data(gfx_bytebuf_t *stream, uint32_t id, const void *bytes, uint32_t size);
 
 /** View of one possibly unaligned serialized command. */
 typedef struct {

@@ -52,12 +52,12 @@ static gfx_result_t record_frame(gfx_bytebuf_t *stream)
 	gfx_hl_draw_t       first     = {.header = {.opcode = GFX_OP_HL_DRAW, .byte_size = sizeof(first)}, .pipeline_id = 10, .vertex_buffer_id = 20, .vertex_count = 3};
 	gfx_hl_draw_t       second    = {.header = {.opcode = GFX_OP_HL_DRAW, .byte_size = sizeof(second)}, .pipeline_id = 11, .vertex_buffer_id = 21, .vertex_count = 6};
 	gfx_cmd_header_t    end       = {.opcode = GFX_OP_HL_PASS_END, .byte_size = sizeof(end)};
-	if ((append_result = gfx_bytebuf_append(stream, &frame, sizeof(frame))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &pass, sizeof(pass))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &first, sizeof(first))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &second, sizeof(second))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &end, sizeof(end))) != GFX_OK ||
-	    (append_result = gfx_bytebuf_append(stream, &frame_end, sizeof(frame_end))) != GFX_OK) {
+	if ((append_result = gfx_cmd_push(stream, &frame)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &pass)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &first)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &second)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &end)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &frame_end)) != GFX_OK) {
 		stream->offset = 0;
 		return append_result;
 	}

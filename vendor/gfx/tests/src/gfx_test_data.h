@@ -24,20 +24,8 @@ static inline gfx_result_t test_data_append(gfx_bytebuf_t *stream, const void *b
 	}
 	if (iter.result.code != GFX_OK)
 		return iter.result.code;
-	uint32_t padding = (4u - (size & 3u)) & 3u;
-	if (size > UINT32_MAX - sizeof(cmd_data_t) - padding)
-		return GFX_ERROR_SIZE_OVERFLOW;
-	cmd_data_t data = {{GFX_OP_LL_DATA, 0, sizeof(data) + size + padding}, next, size};
-	const uint8_t zero[3] = {0};
-	uint32_t offset = stream->offset;
-	gfx_result_t result = gfx_bytebuf_append(stream, &data, sizeof(data));
+	gfx_result_t result = gfx_cmd_push_data(stream, next, bytes, size);
 	if (result == GFX_OK)
-		result = gfx_bytebuf_append(stream, bytes, size);
-	if (result == GFX_OK)
-		result = gfx_bytebuf_append(stream, zero, padding);
-	if (result != GFX_OK)
-		stream->offset = offset;
-	else
 		*id = next;
 	return result;
 }
@@ -54,7 +42,7 @@ static inline gfx_result_t test_data_command_append(
 	header.opcode = opcode;
 	header.byte_size = command_size;
 	memcpy(command, &header, sizeof(header));
-	return gfx_bytebuf_append(stream, command, command_size);
+	return gfx_cmd_push(stream, command);
 }
 
 #endif

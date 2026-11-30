@@ -15,6 +15,7 @@
                 "test_boundaries",
                 "test_bytebuf_append",
                 "test_stream_push",
+                "test_cmd_push",
                 "test_stream_push_unsafe",
                 "test_stream_pushv",
                 "test_command_append_errors",

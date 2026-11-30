@@ -14,6 +14,7 @@ void GfxValidator_test_tier1_preflight(void);
 void GfxValidator_test_boundaries(void);
 void GfxValidator_test_bytebuf_append(void);
 void GfxValidator_test_stream_push(void);
+void GfxValidator_test_cmd_push(void);
 void GfxValidator_test_stream_push_unsafe(void);
 void GfxValidator_test_stream_pushv(void);
 void GfxValidator_test_command_append_errors(void);
@@ -73,6 +74,10 @@ bake_test_case GfxValidator_testcases[] = {
     {
         "test_stream_push",
         GfxValidator_test_stream_push
+    },
+    {
+        "test_cmd_push",
+        GfxValidator_test_cmd_push
     },
     {
         "test_stream_push_unsafe",
@@ -215,7 +220,7 @@ static bake_test_suite suites[] = {
         "GfxValidator",
         NULL,
         NULL,
-        16,
+        17,
         GfxValidator_testcases
     },
     {
