@@ -1,0 +1,14 @@
+{
+    "id": "example_multiple_window",
+    "type": "application",
+    "value": {
+        "language": "c",
+        "use": ["gfx"],
+        "public": false
+    },
+    "lang.c": {
+        "c-standard": "gnu99",
+        "cflags": ["-Wall", "-Wextra", "-Werror"],
+        "lib": ["SDL3"]
+    }
+}
