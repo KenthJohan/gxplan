@@ -218,6 +218,7 @@ typedef struct {
 	uint32_t         slot; ///< Vertex input slot.
 	gfx_handle_t     buffer_id; ///< Vertex buffer handle.
 	uint32_t         offset_bytes; ///< Buffer byte offset.
+	uint32_t         expected_stride; ///< Required pipeline stride, or zero for no additional constraint.
 } cmd_bind_vbuffer_t;
 
 /** Payload for GFX_OP_LL_BIND_IBUFFER. */

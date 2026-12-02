@@ -159,7 +159,7 @@ int main(int argc, char **argv)
 	gfx_data_entry_t entries[8];
 	gfx_data_table_t table = {entries, 8};
 	uint32_t passes[2], draws[3];
-	gfx_tier1_workspace_t workspace = {passes, 2, draws, 3};
+	gfx_tier1_workspace_t workspace = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 3};
 	gfx_source_map_entry_t map[24];
 	gfx_compiled_stream_t compiled;
 	bool ok = true;

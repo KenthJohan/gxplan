@@ -49,6 +49,28 @@ static gfx_result_t emit(gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uin
 	return GFX_OK;
 }
 
+static gfx_hl_draw_packet_t read_draw(const uint8_t *bytes, uint32_t offset)
+{
+	gfx_hl_draw_packet_t draw;
+	memcpy(&draw, bytes + offset, sizeof(draw));
+	return draw;
+}
+
+static uint32_t packed_offset(const uint8_t *bytes, uint32_t size, uint32_t draw_offset, gfx_data_table_t table)
+{
+	gfx_cmd_iter_t iter = gfx_cmd_iter(bytes, size);
+	gfx_cmd_view_t cmd;
+	uint32_t offset = 0;
+	while (gfx_cmd_next(&iter, &cmd) && cmd.offset < draw_offset) {
+		if (cmd.header.opcode == GFX_OP_HL_DRAW_PACKET) {
+			gfx_hl_draw_packet_t draw = read_draw(bytes, cmd.offset);
+			if (draw.vertex_data_id)
+				offset += (uint32_t)(((uint64_t)table.entries[draw.vertex_data_id].size + 3u) & ~(uint64_t)3u);
+		}
+	}
+	return offset;
+}
+
 gfx_validation_result_t gfx_tier1_compile(
 const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, gfx_compiled_stream_t *compiled, gfx_data_table_t table, gfx_tier1_workspace_t workspace)
 {
@@ -102,6 +124,18 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 	if (validation.code != GFX_OK)
 		return validation;
 	const uint8_t *bytes = input;
+	uint64_t packed_size = 0;
+	uint32_t transient_origin = UINT32_MAX;
+	for (uint32_t i = 0; i < required.draws; i++) {
+		gfx_hl_draw_packet_t draw = read_draw(bytes, workspace.draws[i]);
+		if (draw.vertex_data_id) {
+			if (transient_origin == UINT32_MAX)
+				transient_origin = workspace.draws[i];
+			packed_size += ((uint64_t)table.entries[draw.vertex_data_id].size + 3u) & ~(uint64_t)3u;
+			if (packed_size > UINT32_MAX - sizeof(cmd_data_t))
+				return compile_result(GFX_ERROR_SIZE_OVERFLOW, workspace.draws[i], GFX_OP_HL_DRAW_PACKET);
+		}
+	}
 	for (uint32_t i = 1; i < required.passes; i++) {
 		uint32_t offset = workspace.passes[i], j = i;
 		gfx_hl_pass_define_t value;
@@ -123,12 +157,82 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 	uint32_t       count  = 0;
 	while (gfx_cmd_next(&iter, &cmd)) {
 		if (cmd.header.opcode >= GFX_OP_TIER1_MIN)
-			break;
+			continue;
 		gfx_result_t code = emit(output, map, map_capacity, &count, cmd.offset, cmd.header.opcode, cmd.bytes, cmd.header.byte_size);
 		if (code != GFX_OK) {
 			output->offset = 0;
 			return compile_result(code, cmd.offset, cmd.header.opcode);
 		}
+	}
+	if (transient_origin != UINT32_MAX) {
+		cmd_buffer_create_t create = {
+		.header      = {.opcode = GFX_OP_LL_BUFFER_CREATE, .byte_size = sizeof(create)},
+		.buffer_id   = workspace.scratch_buffer_id,
+		.size_bytes  = (uint32_t)packed_size,
+		.usage_flags = GFX_BUFFER_VERTEX};
+		cmd_data_t data = {
+		.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(data) + (uint32_t)packed_size},
+		.id     = workspace.scratch_data_id,
+		.size   = (uint32_t)packed_size};
+		cmd_buffer_upload_t upload = {
+		.header    = {.opcode = GFX_OP_LL_BUFFER_UPLOAD, .byte_size = sizeof(upload)},
+		.buffer_id = workspace.scratch_buffer_id,
+		.data_id   = workspace.scratch_data_id};
+		gfx_result_t code = emit(output, map, map_capacity, &count, transient_origin, GFX_OP_HL_DRAW_PACKET, &create, sizeof(create));
+		if (code == GFX_OK)
+			code = emit(output, map, map_capacity, &count, transient_origin, GFX_OP_HL_DRAW_PACKET, &data, sizeof(data));
+		const uint8_t padding[3] = {0};
+		for (uint32_t i = 0; code == GFX_OK && i < required.draws; i++) {
+			gfx_hl_draw_packet_t draw = read_draw(bytes, workspace.draws[i]);
+			if (!draw.vertex_data_id)
+				continue;
+			gfx_data_entry_t entry = table.entries[draw.vertex_data_id];
+			code                   = gfx_bytebuf_append(output, entry.bytes, entry.size);
+			if (code == GFX_OK)
+				code = gfx_bytebuf_append(output, padding, (4u - (entry.size & 3u)) & 3u);
+		}
+		if (code == GFX_OK)
+			code = emit(output, map, map_capacity, &count, transient_origin, GFX_OP_HL_DRAW_PACKET, &upload, sizeof(upload));
+		if (code != GFX_OK) {
+			output->offset = 0;
+			return compile_result(code, transient_origin, GFX_OP_HL_DRAW_PACKET);
+		}
+	}
+	/* Group each pass stably, then sort only within same-layer runs. */
+	for (uint32_t i = 1; i < required.draws; i++) {
+		uint32_t             offset = workspace.draws[i], j = i;
+		gfx_hl_draw_packet_t value = read_draw(bytes, offset);
+		while (j && read_draw(bytes, workspace.draws[j - 1]).pass_id > value.pass_id) {
+			workspace.draws[j] = workspace.draws[j - 1];
+			j--;
+		}
+		workspace.draws[j] = offset;
+	}
+	for (uint32_t start = 0; start < required.draws;) {
+		gfx_hl_draw_packet_t first = read_draw(bytes, workspace.draws[start]);
+		uint32_t             end   = start + 1;
+		while (end < required.draws) {
+			gfx_hl_draw_packet_t next = read_draw(bytes, workspace.draws[end]);
+			if (next.pass_id != first.pass_id || next.layer != first.layer)
+				break;
+			end++;
+		}
+		if (first.layer != GFX_DRAW_ORDERED) {
+			for (uint32_t i = start + 1; i < end; i++) {
+				uint32_t             offset = workspace.draws[i], j = i;
+				gfx_hl_draw_packet_t value = read_draw(bytes, offset);
+				while (j > start) {
+					gfx_hl_draw_packet_t prev   = read_draw(bytes, workspace.draws[j - 1]);
+					bool                 before = first.layer == GFX_DRAW_OPAQUE ? value.pipeline_id < prev.pipeline_id : value.depth > prev.depth;
+					if (!before)
+						break;
+					workspace.draws[j] = workspace.draws[j - 1];
+					j--;
+				}
+				workspace.draws[j] = offset;
+			}
+		}
+		start = end;
 	}
 	for (uint32_t i = 0; i < required.passes;) {
 		gfx_hl_pass_define_t first;
@@ -163,6 +267,8 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 				output->offset = 0;
 				return compile_result(code, pass_offset, GFX_OP_HL_PASS_DEFINE);
 			}
+			gfx_handle_t bound_pipeline = 0, bound_buffer = 0;
+			uint32_t bound_offset = 0, bound_stride = 0;
 			for (uint32_t j = 0; j < required.draws; j++) {
 				uint32_t draw_offset = workspace.draws[j];
 				gfx_hl_draw_packet_t packet;
@@ -170,11 +276,24 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 				if (packet.pass_id != source.pass_id)
 					continue;
 				cmd_bind_pipeline_t pipeline = {.header = {.opcode = GFX_OP_LL_BIND_PIPELINE, .byte_size = sizeof(pipeline)}, .pipeline_id = packet.pipeline_id};
-				cmd_bind_vbuffer_t buffer = {.header = {.opcode = GFX_OP_LL_BIND_VBUFFER, .byte_size = sizeof(buffer)}, .buffer_id = packet.vertex_buffer_id};
+				cmd_bind_vbuffer_t buffer = {
+					.header = {.opcode = GFX_OP_LL_BIND_VBUFFER, .byte_size = sizeof(buffer)},
+					.buffer_id = packet.vertex_data_id ? workspace.scratch_buffer_id : packet.vertex_buffer_id,
+					.offset_bytes = packet.vertex_data_id ? packed_offset(bytes, size, draw_offset, table) : 0,
+					.expected_stride = packet.vertex_stride
+				};
 				cmd_draw_t draw = {.header = {.opcode = GFX_OP_LL_DRAW, .byte_size = sizeof(draw)}, .first_vertex = packet.first_vertex, .vertex_count = packet.vertex_count};
-				code = emit(output, map, map_capacity, &count, draw_offset, GFX_OP_HL_DRAW_PACKET, &pipeline, sizeof(pipeline));
-				if (code == GFX_OK)
+				code = GFX_OK;
+				if (bound_pipeline != pipeline.pipeline_id) {
+					code = emit(output, map, map_capacity, &count, draw_offset, GFX_OP_HL_DRAW_PACKET, &pipeline, sizeof(pipeline));
+					bound_pipeline = pipeline.pipeline_id;
+				}
+				if (code == GFX_OK && (bound_buffer != buffer.buffer_id || bound_offset != buffer.offset_bytes || bound_stride != buffer.expected_stride)) {
 					code = emit(output, map, map_capacity, &count, draw_offset, GFX_OP_HL_DRAW_PACKET, &buffer, sizeof(buffer));
+					bound_buffer = buffer.buffer_id;
+					bound_offset = buffer.offset_bytes;
+					bound_stride = buffer.expected_stride;
+				}
 				if (code == GFX_OK)
 					code = emit(output, map, map_capacity, &count, draw_offset, GFX_OP_HL_DRAW_PACKET, &draw, sizeof(draw));
 				if (code != GFX_OK) {
@@ -194,6 +313,17 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 		if (code != GFX_OK) {
 			output->offset = 0;
 			return compile_result(code, origin, GFX_OP_HL_PASS_DEFINE);
+		}
+	}
+	if (transient_origin != UINT32_MAX) {
+		cmd_buffer_destroy_t destroy = {
+			.header = {.opcode = GFX_OP_LL_BUFFER_DESTROY, .byte_size = sizeof(destroy)},
+			.buffer_id = workspace.scratch_buffer_id
+		};
+		gfx_result_t code = emit(output, map, map_capacity, &count, transient_origin, GFX_OP_HL_DRAW_PACKET, &destroy, sizeof(destroy));
+		if (code != GFX_OK) {
+			output->offset = 0;
+			return compile_result(code, transient_origin, GFX_OP_HL_DRAW_PACKET);
 		}
 	}
 	validation = gfx_validate_stream(output->buf, output->offset, table);

@@ -143,7 +143,7 @@ static gfx_execution_result_t execute_baseline_frame(gfx_backend_sdlgpu_t *backe
 	gfx_hl_draw_packet_t draw = {.pass_id = 1, .pipeline_id = PIPELINE_ID, .vertex_buffer_id = BUFFER_ID, .vertex_count = 3};
 	gfx_cmd_header_t end = {0};
 	uint32_t passes[1], draws[2];
-	gfx_tier1_workspace_t workspace = {passes, 1, draws, 2};
+	gfx_tier1_workspace_t workspace = {.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 2};
 	test_assert((pass.header.opcode = GFX_OP_HL_PASS_DEFINE, (pass.header.byte_size = sizeof(pass), gfx_bytebuf_append(&input, &pass, sizeof(pass)))) == GFX_OK);
 	if (draw_order) {
 		draw.first_vertex = draw_order > 0 ? 0 : 3;
@@ -364,7 +364,7 @@ void GfxGpu_test_tier1(void)
 	gfx_hl_draw_packet_t draw = {.pass_id = 1, .pipeline_id = PIPELINE_ID, .vertex_buffer_id = BUFFER_ID, .vertex_count = 3};
 	gfx_cmd_header_t end = {0};
 	uint32_t passes[1], draws[1];
-	gfx_tier1_workspace_t workspace = {passes, 1, draws, 1};
+	gfx_tier1_workspace_t workspace = {.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 1};
 	uint32_t in_pass_offset = input.offset, in_pass_id;
 	const uint32_t in_pass_data = 0x12345678;
 	test_assert(test_data_append(&input, &in_pass_data, sizeof(in_pass_data), &in_pass_id) == GFX_OK);
@@ -408,6 +408,69 @@ void GfxGpu_test_tier1(void)
 	gfx_backend_sdlgpu_destroy(backend);
 }
 
+void GfxGpu_test_transient(void)
+{
+	uint8_t setup_bytes[16384], input_bytes[1024], output_bytes[2048];
+	gfx_bytebuf_t setup = {setup_bytes, 0, sizeof(setup_bytes)};
+	gfx_bytebuf_t input = {input_bytes, 0, sizeof(input_bytes)};
+	gfx_bytebuf_t output = {output_bytes, 0, sizeof(output_bytes)};
+	gfx_source_map_entry_t map[32];
+	gfx_compiled_stream_t compiled;
+	uint32_t passes[1], draws[2];
+	gfx_tier1_workspace_t work = {
+		.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 2,
+		.scratch_buffer_id = 100, .scratch_data_id = 3
+	};
+	gfx_backend_sdlgpu_t *backend = make_backend();
+	test_assert(record_baseline_setup(&setup) == GFX_OK);
+	check(execute_stream(backend, &setup));
+	gfx_hl_pass_define_t pass = {
+		.header = {GFX_OP_HL_PASS_DEFINE, 0, sizeof(pass)}, .pass_id = 1,
+		.window_id = WINDOW_ID, .color_target = SWAPCHAIN_ID, .clear_rgba = {0, 0, 0, 1}
+	};
+	gfx_hl_draw_packet_t draw = {
+		.header = {GFX_OP_HL_DRAW_PACKET, 0, sizeof(draw)}, .pass_id = 1,
+		.pipeline_id = PIPELINE_ID, .vertex_data_id = 1, .vertex_stride = sizeof(vertex_t), .vertex_count = 3
+	};
+	gfx_cmd_header_t submit = {GFX_OP_HL_FRAME_SUBMIT_ALL, 0, sizeof(submit)};
+	test_assert(gfx_cmd_push(&input, &pass) == GFX_OK);
+	test_assert(gfx_cmd_push_data(&input, 1, baseline_vertices, 3 * sizeof(vertex_t)) == GFX_OK);
+	uint32_t draw_offset = input.offset;
+	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
+	test_assert(gfx_cmd_push_data(&input, 2, baseline_vertices + 3, 3 * sizeof(vertex_t)) == GFX_OK);
+	draw.vertex_data_id = 2;
+	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &submit) == GFX_OK);
+	test_assert(gfx_tier1_compile(input.buf, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	draw_call_count = map_count = 0;
+	check(gfx_backend_sdlgpu_execute_compiled(backend, &compiled, TEST_DATA_TABLE).execution);
+	check(gfx_backend_sdlgpu_execute_compiled(backend, &compiled, TEST_DATA_TABLE).execution);
+	test_assert(draw_call_count == 4 && map_count == 2);
+	test_assert(draw_history[0] == 0 && draw_history[1] == 0);
+	test_assert(!backend->buffers[100].buffer);
+	draw.vertex_data_id = 1;
+	draw.vertex_stride = 16;
+	memcpy(input.buf + draw_offset, &draw, sizeof(draw));
+	test_assert(gfx_tier1_compile(input.buf, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	gfx_compiled_execution_result_t failure = gfx_backend_sdlgpu_execute_compiled(backend, &compiled, TEST_DATA_TABLE);
+	test_assert(failure.execution.code == GFX_ERROR_UNSUPPORTED_VALUE && failure.execution.opcode == GFX_OP_LL_DRAW);
+	test_assert(failure.input_offset == draw_offset && failure.input_opcode == GFX_OP_HL_DRAW_PACKET);
+	gfx_backend_sdlgpu_destroy(backend);
+
+	backend = make_backend();
+	check(execute_stream(backend, &setup));
+	draw.vertex_stride = sizeof(vertex_t);
+	memcpy(input.buf + draw_offset, &draw, sizeof(draw));
+	test_assert(gfx_tier1_compile(input.buf, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	fail_upload_mapping = true;
+	failure = gfx_backend_sdlgpu_execute_compiled(backend, &compiled, TEST_DATA_TABLE);
+	fail_upload_mapping = false;
+	test_assert(failure.execution.code == GFX_ERROR_BACKEND && failure.execution.opcode == GFX_OP_LL_BUFFER_UPLOAD);
+	test_assert(failure.input_offset == draw_offset && failure.input_opcode == GFX_OP_HL_DRAW_PACKET);
+	test_assert(backend->failed && backend->buffers[100].buffer);
+	gfx_backend_sdlgpu_destroy(backend);
+}
+
 void GfxGpu_test_tier1_multiple_windows(void)
 {
 	uint8_t bytes[16384], output_bytes[2048];
@@ -444,7 +507,7 @@ void GfxGpu_test_tier1_multiple_windows(void)
 	test_assert(gfx_bytebuf_append(&stream, &draw, sizeof(draw)) == GFX_OK);
 	test_assert(gfx_bytebuf_append(&stream, &end, sizeof(end)) == GFX_OK);
 	uint32_t passes[2], draws[3];
-	gfx_tier1_workspace_t work = {passes, 2, draws, 3};
+	gfx_tier1_workspace_t work = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 3};
 	gfx_source_map_entry_t map[24];
 	gfx_compiled_stream_t compiled;
 	test_assert(gfx_tier1_compile(bytes, stream.offset, &output, map, 24, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
@@ -535,6 +598,37 @@ void GfxGpu_test_baseline(void)
 	gfx_backend_sdlgpu_destroy(backend);
 }
 
+static gfx_execution_result_t execute_transient_image(gfx_backend_sdlgpu_t *backend, int order)
+{
+	uint8_t input_bytes[1024], output_bytes[2048];
+	gfx_bytebuf_t input = {input_bytes, 0, sizeof(input_bytes)}, output = {output_bytes, 0, sizeof(output_bytes)};
+	uint32_t passes[1], draws[2];
+	gfx_tier1_workspace_t work = {
+		.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 2,
+		.scratch_buffer_id = 100, .scratch_data_id = 3
+	};
+	gfx_source_map_entry_t map[24];
+	gfx_compiled_stream_t compiled;
+	gfx_hl_pass_define_t pass = {
+		.header = {GFX_OP_HL_PASS_DEFINE, 0, sizeof(pass)}, .pass_id = 1,
+		.window_id = WINDOW_ID, .color_target = SWAPCHAIN_ID, .clear_rgba = {0, 1, 0, 1}
+	};
+	gfx_hl_draw_packet_t draw = {
+		.header = {GFX_OP_HL_DRAW_PACKET, 0, sizeof(draw)}, .pass_id = 1, .pipeline_id = PIPELINE_ID,
+		.vertex_stride = sizeof(vertex_t), .vertex_count = 3, .vertex_data_id = order > 0 ? 1 : 2
+	};
+	gfx_cmd_header_t submit = {GFX_OP_HL_FRAME_SUBMIT_ALL, 0, sizeof(submit)};
+	test_assert(gfx_cmd_push(&input, &pass) == GFX_OK);
+	test_assert(gfx_cmd_push_data(&input, 1, baseline_vertices, 3 * sizeof(vertex_t)) == GFX_OK);
+	test_assert(gfx_cmd_push_data(&input, 2, baseline_vertices + 3, 3 * sizeof(vertex_t)) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
+	draw.vertex_data_id = order > 0 ? 2 : 1;
+	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &submit) == GFX_OK);
+	test_assert(gfx_tier1_compile(input.buf, input.offset, &output, map, 24, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	return gfx_backend_sdlgpu_execute_compiled(backend, &compiled, TEST_DATA_TABLE).execution;
+}
+
 void GfxGpu_test_baseline_image(void)
 {
 	if (!getenv("GFX_BASELINE_CAPTURE")) {
@@ -551,12 +645,15 @@ void GfxGpu_test_baseline_image(void)
 	SDL_Window *window = ctx->windows[WINDOW_ID].window;
 	Sint64 xid = SDL_GetNumberProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
 	test_assert(xid != 0 && SDL_SyncWindow(window));
-	const struct {const char *name; int clear; int order;} cases[] = {
-		{"green-clear", 0, 0}, {"white-clear", 1, 0}, {"encoded-clear", 2, 0},
-		{"red-then-blue", 0, 1}, {"blue-then-red", 0, -1}
+	const struct {const char *name; int clear; int order; bool transient;} cases[] = {
+		{"green-clear", 0, 0, false}, {"white-clear", 1, 0, false}, {"encoded-clear", 2, 0, false},
+		{"red-then-blue", 0, 1, false}, {"blue-then-red", 0, -1, false},
+		{"transient-red-then-blue", 0, 1, true}, {"transient-blue-then-red", 0, -1, true}
 	};
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-		gfx_execution_result_t result = execute_baseline_frame(backend, cases[i].clear, cases[i].order);
+		gfx_execution_result_t result = cases[i].transient
+			? execute_transient_image(backend, cases[i].order)
+			: execute_baseline_frame(backend, cases[i].clear, cases[i].order);
 		check(result);
 		test_assert(result.skipped_frames == 0 && SDL_WaitForGPUIdle(ctx->device));
 		printf("GFX_BASELINE_CAPTURE %s %lld\n", cases[i].name, (long long)xid);

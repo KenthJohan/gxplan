@@ -124,7 +124,7 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
 		return result(reset, 0, UINT16_MAX);
 	gfx_cmd_view_t cmd;
 	uint32_t pass_count = 0, draw_count = 0;
-	bool rendering = false, submitted = false;
+	bool rendering = false, submitted = false, transient = false;
 	while (gfx_cmd_next(&iter, &cmd)) {
 		uint32_t fixed_size;
 		uint64_t payload_size;
@@ -162,10 +162,24 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
 			case GFX_OP_HL_DRAW_PACKET: {
 				gfx_hl_draw_packet_t draw;
 				memcpy(&draw, cmd.bytes, sizeof(draw));
-				if (!draw.pass_id || !draw.pipeline_id || !draw.vertex_buffer_id)
+				if (!draw.pass_id || !draw.pipeline_id || (!!draw.vertex_buffer_id == !!draw.vertex_data_id))
 					return result(GFX_ERROR_INVALID_HANDLE, cmd.offset, cmd.header.opcode);
 				if (!draw.vertex_count || draw.first_vertex > INT32_MAX || draw.vertex_count > INT32_MAX)
 					return result(GFX_ERROR_UNSUPPORTED_VALUE, cmd.offset, cmd.header.opcode);
+				if (draw.layer > GFX_DRAW_TRANSPARENT || !isfinite(draw.depth))
+					return result(GFX_ERROR_UNSUPPORTED_VALUE, cmd.offset, cmd.header.opcode);
+				if (draw.vertex_data_id) {
+					transient = true;
+					if (draw.vertex_data_id >= table.capacity)
+						return result(GFX_ERROR_CAPACITY_EXCEEDED, cmd.offset, cmd.header.opcode);
+					if (!table.entries[draw.vertex_data_id].defined)
+						return result(GFX_ERROR_INVALID_HANDLE, cmd.offset, cmd.header.opcode);
+					if (!draw.vertex_stride || (draw.vertex_stride & 3u) ||
+					    ((uint64_t)draw.first_vertex + draw.vertex_count) * draw.vertex_stride > table.entries[draw.vertex_data_id].size)
+						return result(GFX_ERROR_UNSUPPORTED_VALUE, cmd.offset, cmd.header.opcode);
+				} else if (draw.vertex_stride) {
+					return result(GFX_ERROR_UNSUPPORTED_VALUE, cmd.offset, cmd.header.opcode);
+				}
 				if (draw_count == workspace.draw_capacity)
 					return result(GFX_ERROR_CAPACITY_EXCEEDED, cmd.offset, cmd.header.opcode);
 				workspace.draws[draw_count++] = cmd.offset;
@@ -179,7 +193,7 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
 				return result(GFX_ERROR_UNSUPPORTED_OPCODE, cmd.offset, cmd.header.opcode);
 			}
 		} else {
-			if (rendering || !prefix_opcode(cmd.header.opcode))
+			if ((rendering && cmd.header.opcode != GFX_OP_LL_DATA) || !prefix_opcode(cmd.header.opcode))
 				return result(GFX_ERROR_INVALID_ORDER, cmd.offset, cmd.header.opcode);
 			code = gfx_data_record_validate(table, cmd.header.opcode, cmd.bytes);
 			if (code != GFX_OK)
@@ -190,6 +204,49 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
 		return iter.result;
 	if (!submitted)
 		return result(GFX_ERROR_INVALID_ORDER, size, UINT16_MAX);
+	if (transient) {
+		if (!workspace.scratch_buffer_id || !workspace.scratch_data_id)
+			return result(GFX_ERROR_INVALID_HANDLE, size, UINT16_MAX);
+		if (workspace.scratch_data_id >= table.capacity)
+			return result(GFX_ERROR_CAPACITY_EXCEEDED, size, UINT16_MAX);
+		if (table.entries[workspace.scratch_data_id].defined)
+			return result(GFX_ERROR_INVALID_HANDLE, size, UINT16_MAX);
+		gfx_cmd_iter_t check_iter = gfx_cmd_iter(input, size);
+		gfx_cmd_view_t check_cmd;
+		while (gfx_cmd_next(&check_iter, &check_cmd)) {
+			gfx_handle_t buffer = 0;
+			switch (check_cmd.header.opcode) {
+			case GFX_OP_LL_BUFFER_CREATE: {
+				cmd_buffer_create_t value;
+				memcpy(&value, check_cmd.bytes, sizeof(value));
+				buffer = value.buffer_id;
+				break;
+			}
+			case GFX_OP_LL_BUFFER_UPLOAD: {
+				cmd_buffer_upload_t value;
+				memcpy(&value, check_cmd.bytes, sizeof(value));
+				buffer = value.buffer_id;
+				break;
+			}
+			case GFX_OP_LL_BUFFER_DESTROY: {
+				cmd_buffer_destroy_t value;
+				memcpy(&value, check_cmd.bytes, sizeof(value));
+				buffer = value.buffer_id;
+				break;
+			}
+			case GFX_OP_HL_DRAW_PACKET: {
+				gfx_hl_draw_packet_t value;
+				memcpy(&value, check_cmd.bytes, sizeof(value));
+				buffer = value.vertex_buffer_id;
+				break;
+			}
+			default:
+				break;
+			}
+			if (buffer == workspace.scratch_buffer_id)
+				return result(GFX_ERROR_INVALID_HANDLE, check_cmd.offset, check_cmd.header.opcode);
+		}
+	}
 	for (uint32_t i = 0; i < draw_count; i++) {
 		gfx_hl_draw_packet_t draw;
 		memcpy(&draw, (const uint8_t *)input + workspace.draws[i], sizeof(draw));

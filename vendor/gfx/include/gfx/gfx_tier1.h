@@ -35,23 +35,42 @@ typedef struct {
 	gfx_cmd_header_t header;           ///< Common command record header.
 	gfx_handle_t     pass_id;          ///< Nonzero identifier of a defined pass.
 	gfx_handle_t     pipeline_id;      ///< Nonzero pipeline handle.
-	gfx_handle_t     vertex_buffer_id; ///< Nonzero vertex-buffer handle.
-	uint32_t         first_vertex;     ///< Zero-based first vertex.
+	gfx_handle_t     vertex_buffer_id; ///< Persistent buffer handle, or zero for transient data.
+	uint32_t         first_vertex;     ///< First vertex, local to the selected source.
 	uint32_t         vertex_count;     ///< Positive number of vertices to draw.
+	uint32_t         vertex_data_id;   ///< Previously defined data ID, or zero for a persistent buffer.
+	uint32_t         vertex_stride;    ///< Transient vertex stride in bytes; zero for a persistent buffer.
+	uint32_t         layer;            ///< One of gfx_draw_layer_t; zero preserves submission order.
+	float            depth;            ///< Finite caller-defined depth for transparent sorting.
 } gfx_hl_draw_packet_t;
+
+/** Reordering is restricted to contiguous same-layer runs in one pass. */
+typedef enum {
+	GFX_DRAW_ORDERED = 0,     ///< Preserve submission order; also acts as a sorting barrier.
+	GFX_DRAW_OPAQUE,          ///< Stable ascending pipeline order.
+	GFX_DRAW_TRANSPARENT      ///< Stable descending depth order; larger values are farther.
+} gfx_draw_layer_t;
 
 /** #GFX_OP_HL_FRAME_SUBMIT_ALL has only a gfx_cmd_header_t payload. */
 
-/** Caller-owned scratch arrays of input offsets. Contents are unspecified
- * after validation or compilation. Arrays must not overlap each other, input,
- * the data table, output, source map, or their metadata. Nonempty arrays must
- * be correctly aligned for uint32_t. NULL is allowed for zero capacity.
+/** Caller-owned scratch arrays of input offsets and transient reservations.
+ * Array contents are unspecified after validation or compilation. Arrays must
+ * not overlap each other, input, the data table, output, source map, or their
+ * metadata. Nonempty arrays must be correctly aligned for uint32_t. NULL is
+ * allowed for zero capacity.
+ *
+ * When transient draws are present, scratch_buffer_id must be exclusively
+ * reserved by the caller across all streams and supported by the backend.
+ * scratch_data_id must be unused in the input and less than table capacity.
+ * Both fields may be zero when there are no transient draws.
  */
 typedef struct {
 	uint32_t *passes;         ///< Aligned storage for pass offsets.
 	uint32_t pass_capacity;   ///< Number of pass offsets available.
 	uint32_t *draws;          ///< Aligned storage for draw offsets.
 	uint32_t draw_capacity;   ///< Number of draw offsets available.
+	gfx_handle_t scratch_buffer_id; ///< Exclusively reserved GPU buffer handle for transient draws.
+	uint32_t scratch_data_id; ///< Unused stream-local data ID for the packed transient payload.
 } gfx_tier1_workspace_t;
 
 /** Scratch array capacities required by a structurally framed input. */
@@ -97,10 +116,13 @@ typedef struct {
  *
  * @param input Tier 1 stream bytes.
  * @param size Number of bytes in input.
- * Prefix data, resource and window commands are ordered and precede render
- * records. Pass definitions and draw packets may be interleaved or refer
- * forward to a pass. A single submit-all header must terminate the stream.
- * Draw order within each pass is input order.
+ * Resource and window commands precede render records. Data definitions may
+ * be interleaved with rendering declarations and must precede every use.
+ * Pass definitions and draw packets may be interleaved or refer forward to a
+ * pass. A single submit-all header must terminate the stream. Ordering is
+ * stable unless a draw explicitly opts into a sortable layer. Sorting never
+ * crosses a layer boundary. The caller is responsible for ensuring that
+ * reordering draws in an opted-in run preserves the intended result.
  *
  * @param table Caller-owned, non-overlapping data-ID scratch table.
  * @param workspace Caller-owned, non-overlapping workspace.
@@ -112,7 +134,11 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
  *
  * Input, output bytes, map, and their metadata must not overlap. Input must
  * remain unchanged until compilation returns. Output and map must remain
- * unchanged until execution and error handling complete. Output storage must
+ * unchanged until execution and error handling complete. Transient source data
+ * is copied once per draw into one generated upload; the compiler emits
+ * scratch-buffer creation and destruction around the generated frames.
+ * Generated scratch records map to the earliest input transient draw.
+ * Output storage must
  * be non-NULL. Compilation resets output before use. On failure,
  * any supplied output is logically empty and any supplied compiled descriptor
  * is zeroed, except that invalid workspace or storage ranges can be rejected

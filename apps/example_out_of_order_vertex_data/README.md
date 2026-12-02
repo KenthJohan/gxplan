@@ -6,12 +6,12 @@ Run from the repository root:
 bake run apps/example_out_of_order_vertex_data
 ```
 
-The setup stream splits the vertex buffer into three triangle-sized data
-records. It uploads the third triangle to the end of the buffer, then the
-first triangle to the start, then the second triangle in the middle. Each
-chunk has its own data ID; upload order is independent of its destination
-offset. The rendered result is three nested triangles: red, green, then blue.
-Close the window to exit.
+Each frame defines three triangle-sized data records and submits separate
+transient draw packets. Blue data is defined first, but the draws are ordered
+red, green, then blue. The compiler packs the data in draw order into one
+upload, creates the reserved scratch vertex buffer before the frame, and
+destroys it afterward. The caller does not calculate GPU offsets. Draws retain
+local vertex indices and remain separate draw calls. Close the window to exit.
 
 For a bounded smoke run, run the built executable with `--frames 10`:
 

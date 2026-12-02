@@ -38,7 +38,7 @@ static const vertex_t blue_triangle[] = {
 
 static gfx_result_t record_setup(gfx_bytebuf_t *stream)
 {
-	const char title[] = "Out-of-order vertex uploads";
+	const char title[] = "Out-of-order vertex submissions";
 	const char entry[] = "main";
 	const gfx_vertex_attr_t attrs[] = {
 		{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)},
@@ -49,14 +49,6 @@ static gfx_result_t record_setup(gfx_bytebuf_t *stream)
 		.swapchain_tex_id = TARGET, .width = 640, .height = 480,
 		.present_mode = GFX_PRESENT_VSYNC, .window_flags = GFX_WINDOW_RESIZABLE | GFX_WINDOW_HIGH_DPI,
 		.title_data_id = TITLE
-	};
-	cmd_buffer_create_t buffer = {
-		.header = {GFX_OP_LL_BUFFER_CREATE, 0, sizeof(buffer)}, .buffer_id = BUFFER,
-		.size_bytes = sizeof(red_triangle) + sizeof(green_triangle) + sizeof(blue_triangle),
-		.usage_flags = GFX_BUFFER_VERTEX
-	};
-	cmd_buffer_upload_t upload = {
-		.header = {GFX_OP_LL_BUFFER_UPLOAD, 0, sizeof(upload)}, .buffer_id = BUFFER
 	};
 	cmd_shader_create_t vs = {
 		.header = {GFX_OP_LL_SHADER_CREATE, 0, sizeof(vs)}, .shader_id = VERTEX_SHADER,
@@ -76,22 +68,6 @@ static gfx_result_t record_setup(gfx_bytebuf_t *stream)
 	gfx_result_t result;
 	if ((result = gfx_cmd_push_data(stream, TITLE, title, sizeof(title) - 1)) != GFX_OK ||
 	    (result = gfx_cmd_push(stream, &window)) != GFX_OK ||
-	    (result = gfx_cmd_push(stream, &buffer)) != GFX_OK ||
-	    (result = gfx_cmd_push_data(stream, VERTEX_BLUE, blue_triangle, sizeof(blue_triangle))) != GFX_OK)
-		return result;
-	upload.data_id = VERTEX_BLUE;
-	upload.dst_offset = sizeof(red_triangle) + sizeof(green_triangle);
-	if ((result = gfx_cmd_push(stream, &upload)) != GFX_OK ||
-	    (result = gfx_cmd_push_data(stream, VERTEX_RED, red_triangle, sizeof(red_triangle))) != GFX_OK)
-		return result;
-	upload.data_id = VERTEX_RED;
-	upload.dst_offset = 0;
-	if ((result = gfx_cmd_push(stream, &upload)) != GFX_OK ||
-	    (result = gfx_cmd_push_data(stream, VERTEX_GREEN, green_triangle, sizeof(green_triangle))) != GFX_OK)
-		return result;
-	upload.data_id = VERTEX_GREEN;
-	upload.dst_offset = sizeof(red_triangle);
-	if ((result = gfx_cmd_push(stream, &upload)) != GFX_OK ||
 	    (result = gfx_cmd_push_data(stream, VS_CODE, triangle_vertex_spv, triangle_vertex_spv_len)) != GFX_OK ||
 	    (result = gfx_cmd_push_data(stream, FS_CODE, triangle_fragment_spv, triangle_fragment_spv_len)) != GFX_OK ||
 	    (result = gfx_cmd_push_data(stream, ENTRYPOINT, entry, sizeof(entry) - 1)) != GFX_OK ||
@@ -110,13 +86,23 @@ static gfx_result_t record_frame(gfx_bytebuf_t *stream)
 	};
 	gfx_hl_draw_packet_t draw = {
 		.header = {GFX_OP_HL_DRAW_PACKET, 0, sizeof(draw)}, .pass_id = PASS,
-		.pipeline_id = PIPELINE, .vertex_buffer_id = BUFFER,
-		.vertex_count = (sizeof(red_triangle) + sizeof(green_triangle) + sizeof(blue_triangle)) / sizeof(vertex_t)
+		.pipeline_id = PIPELINE, .vertex_stride = sizeof(vertex_t), .vertex_count = 3
 	};
 	gfx_cmd_header_t submit = {GFX_OP_HL_FRAME_SUBMIT_ALL, 0, sizeof(submit)};
 	gfx_result_t result;
 	if ((result = gfx_cmd_push(stream, &pass)) != GFX_OK ||
-	    (result = gfx_cmd_push(stream, &draw)) != GFX_OK)
+	    (result = gfx_cmd_push_data(stream, VERTEX_BLUE, blue_triangle, sizeof(blue_triangle))) != GFX_OK ||
+	    (result = gfx_cmd_push_data(stream, VERTEX_RED, red_triangle, sizeof(red_triangle))) != GFX_OK)
+		return result;
+	draw.vertex_data_id = VERTEX_RED;
+	if ((result = gfx_cmd_push(stream, &draw)) != GFX_OK ||
+	    (result = gfx_cmd_push_data(stream, VERTEX_GREEN, green_triangle, sizeof(green_triangle))) != GFX_OK)
+		return result;
+	draw.vertex_data_id = VERTEX_GREEN;
+	if ((result = gfx_cmd_push(stream, &draw)) != GFX_OK)
+		return result;
+	draw.vertex_data_id = VERTEX_BLUE;
+	if ((result = gfx_cmd_push(stream, &draw)) != GFX_OK)
 		return result;
 	return gfx_cmd_push(stream, &submit);
 }
@@ -152,9 +138,12 @@ int main(int argc, char **argv)
 	gfx_bytebuf_t output = {.buf = output_bytes, .capacity = sizeof(output_bytes)};
 	gfx_data_entry_t entries[9];
 	gfx_data_table_t table = {entries, 9};
-	uint32_t passes[1], draws[1];
-	gfx_tier1_workspace_t workspace = {passes, 1, draws, 1};
-	gfx_source_map_entry_t map[16];
+	uint32_t passes[1], draws[3];
+	gfx_tier1_workspace_t workspace = {
+		.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 3,
+		.scratch_buffer_id = BUFFER, .scratch_data_id = ATTRIBUTES
+	};
+	gfx_source_map_entry_t map[32];
 	gfx_compiled_stream_t compiled;
 	bool ok = true;
 	gfx_result_t recording = record_setup(&input);
@@ -185,7 +174,7 @@ int main(int argc, char **argv)
 			ok = false;
 			break;
 		}
-		gfx_validation_result_t validation = gfx_tier1_compile(input.buf, input.offset, &output, map, 16, &compiled, table, workspace);
+		gfx_validation_result_t validation = gfx_tier1_compile(input.buf, input.offset, &output, map, 32, &compiled, table, workspace);
 		if (validation.code != GFX_OK) {
 			fprintf(stderr, "frame compile failed: code=%d offset=%u opcode=%u\n", validation.code, validation.offset, validation.opcode);
 			ok = false;

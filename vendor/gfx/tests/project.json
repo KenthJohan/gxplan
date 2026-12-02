@@ -35,6 +35,9 @@
                 "test_mixed_passes",
                 "test_deferred_validation",
                 "test_validation_errors",
+                "test_transient",
+                "test_transient_errors",
+                "test_layer_sorting",
                 "test_capacity",
                 "test_execution_mapping"
             ]
@@ -45,6 +48,7 @@
             "testcases": [
                 "test_demo",
                 "test_tier1",
+                "test_transient",
                 "test_tier1_multiple_windows",
                 "test_baseline",
                 "test_baseline_image",

@@ -61,7 +61,7 @@ in ascending `pass_order` within each window. A defined pass with no draws is
 still emitted, so its clear/load behavior remains observable.
 
 Grouping submissions by window and pass is mandatory. Reordering draws within
-a pass is permitted only by an explicit pass sorting policy whose semantics
+a pass is permitted only by an explicit draw layer whose semantics
 preserve observable draw ordering. Without such a policy, the compiler
 preserves packet submission order within that pass. Deduplicating draw packets
 is not implied: repeated draws may be intentional. The compiler may eliminate
@@ -71,14 +71,16 @@ the pass's declared ordering and rendering semantics.
 This unordered contract applies to render submissions, not arbitrary resource
 lifecycle operations. An ordered prefix may contain data, resource and window
 lifecycle operations and `LL_NOP`. Raw low-level frames, passes, bindings and
-draws are not permitted. Once the first pass definition or draw packet appears,
-no low-level operation is allowed. Prefix operations execute in input order
-before all generated frames, and data definitions precede their uses. To update
+draws are not permitted. After the first pass definition or draw packet, only
+data definitions may be interleaved with high-level records. Prefix operations
+execute in input order before all generated frames, and data definitions
+precede their uses. To update
 resources between draws or tear them down after a frame, execute a separate
 stream. A submit-all with no pass definitions is valid.
 
-V1 preserves draw submission order and emits each draw's bindings. Pipeline
-sorting, batching, and redundant binding elimination are deferred. V1 pass
+Draws default to ordered submission. Explicit opaque and transparent runs
+permit the stable sorting defined in the core conformance specification;
+identical consecutive bindings are eliminated. Draw merging is deferred. Pass
 definitions specify a swapchain color target and a finite clear color; passes
 always clear and store, including empty passes.
 
@@ -88,8 +90,8 @@ bounds at runtime. Tier 2 remains a fully ordered stream: the compiler is
 responsible for translating the unordered Tier 1 collection into complete
 window frames, passes, state changes, and draws.
 
-The initial C layouts are defined in `gfx_tier1.h`. V1 preserves input order
-within each pass; additional sort-policy fields are not yet implemented.
+The C layouts and transient scratch reservations are defined in
+`gfx_tier1.h`.
 
 **IMPLEMENTED**
 
@@ -162,7 +164,7 @@ scope for v1. Transient aliasing is out of scope.
 
 ## Draw ordering policy
 
-**ADOPTED constraint; policy details remain a proposal**
+**IMPLEMENTED**
 
 A single sort key is not enough to express all draw ordering semantics.
 `HL_DRAW_PACKET` ordering follows these adopted constraints:
@@ -170,18 +172,15 @@ A single sort key is not enough to express all draw ordering semantics.
 - Grouping and pass ordering are determined by `window_id` and `pass_order` as
   specified above, not by submission order or `pass_id`.
 - The default within-pass behavior is stable submission order.
-- A pass may opt into a sorting policy only when the policy explicitly defines
-  which packets may be reordered and the ordering semantics for equal keys.
+- Packets may opt into opaque or transparent sorting as specified by the
+  core conformance profile. Other layers separate sortable runs.
 - Draw elimination is not a sorting policy; duplicate-looking packets are
   retained unless the API defines them as semantically redundant.
 
-Layer-specific opaque, transparent, and overlay policies remain proposals until
-the API defines layer membership, depth-key meaning, complete compatibility
-keys, and ordering barriers. Any policy must include every state value that
-affects draw compatibility or restrict sorting/batching where it cannot prove
-equivalence. Submission indices provide stable tie-breaking when a policy
-reorders packets. No policy claims a fixed performance improvement from
-sorting.
+Opaque and transparent sorting is an explicit caller assertion that the
+resulting order is acceptable. Equal keys retain submission order. Additional
+layer policies remain proposals. No policy claims a fixed performance
+improvement from sorting.
 
 ## Proposed geometry-agnostic instancing
 

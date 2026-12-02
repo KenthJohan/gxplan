@@ -61,6 +61,7 @@ typedef struct gfx_backend_sdlgpu {
 	gfx_handle_t          bound_pipeline;
 	gfx_handle_t          bound_buffer;
 	uint32_t              buffer_offset;
+	uint32_t              expected_stride;
 	bool                  acquired;
 	bool                  skipped;
 	bool                  failed;
@@ -467,6 +468,7 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 			return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "only color-cleared swapchain passes are supported");
 		ctx->bound_pipeline = 0;
 		ctx->bound_buffer   = 0;
+		ctx->expected_stride = 0;
 		if (ctx->skipped)
 			return GFX_OK;
 		SDL_GPUColorTargetInfo target = {.texture = ctx->windows[ctx->frame_window].acquired_swapchain, .clear_color = {c.clear_rgba[0], c.clear_rgba[1], c.clear_rgba[2], c.clear_rgba[3]}, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE};
@@ -510,6 +512,7 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 			return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "invalid vertex buffer binding");
 		ctx->bound_buffer  = c.buffer_id;
 		ctx->buffer_offset = c.offset_bytes;
+		ctx->expected_stride = c.expected_stride;
 		if (!ctx->skipped) {
 			SDL_GPUBufferBinding binding = {.buffer = r->buffer, .offset = c.offset_bytes};
 			SDL_BindGPUVertexBuffers(ctx->pass, 0, &binding, 1);
@@ -522,6 +525,8 @@ static gfx_result_t execute_record(sdl_backend_t *ctx, uint16_t op, const uint8_
 		gpu_buffer_t   *b = find_buffer(ctx, ctx->bound_buffer);
 		if (!p || !b)
 			return fail(ctx, GFX_ERROR_INVALID_ORDER, "draw requires a pipeline and vertex buffer");
+		if (ctx->expected_stride && ctx->expected_stride != p->stride)
+			return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "vertex stride does not match pipeline");
 		if (((uint64_t)c.first_vertex + c.vertex_count) * p->stride > b->size - ctx->buffer_offset)
 			return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "draw exceeds vertex buffer");
 		if (!ctx->skipped)

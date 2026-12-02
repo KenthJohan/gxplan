@@ -280,9 +280,13 @@ The Tier 1 core profile is a frame-scoped collection:
 - `GFX_OP_HL_PASS_DEFINE` declares a nonzero pass ID, window and color target,
   a pass order unique within that window, and four finite clear components.
   Pass IDs MUST be unique in the collection.
-- `GFX_OP_HL_DRAW_PACKET` references a defined nonzero pass ID and nonzero
-  pipeline and vertex-buffer handles. Vertex count MUST be positive, and
-  first vertex and vertex count MUST be at most `INT32_MAX`.
+- `GFX_OP_HL_DRAW_PACKET` references a defined nonzero pass ID and pipeline
+  and exactly one of a persistent vertex-buffer handle or a previously
+  defined transient vertex data ID. A transient packet declares its stride;
+  its vertex range and shader-visible vertex indices are local to the data.
+  Vertex count MUST be positive, and first vertex and vertex count MUST be at
+  most `INT32_MAX`. The transient range MUST fit the data and its nonzero
+  stride MUST be four-byte aligned. Persistent packets have zero stride.
 - `GFX_OP_HL_FRAME_SUBMIT_ALL` terminates the collection exactly once.
   Nothing may follow it.
 
@@ -295,8 +299,9 @@ later conflicting pass definition. A missing submit-all reports
 a record following submit-all reports an error at that record.
 
 An ordered prefix MAY contain `LL_NOP`, `LL_DATA`, window lifecycle and
-resource lifecycle commands. Data definitions precede their uses. All prefix
-records MUST precede the first high-level pass or draw. Raw low-level frames,
+resource lifecycle commands. Data definitions MAY additionally appear among
+high-level records, and MUST precede their uses. All other prefix records MUST
+precede the first high-level pass or draw. Raw low-level frames,
 passes, bindings and draws are not valid Tier 1 prefix records. A terminated
 collection with no passes is valid.
 
@@ -309,14 +314,34 @@ support. Unknown Tier 1 opcodes remain unsupported.
 
 Tier 1 lowering MUST be a pure transformation with no backend calls.
 
-The ordered prefix is copied unchanged. The compiler emits windows in
+The ordered prefix is copied unchanged and interleaved data definitions are
+copied before generated frames. For transient draws the caller reserves an
+unused nonzero buffer handle exclusively across submissions and an unused
+data ID within the stream. The compiler creates the buffer, packs the
+transient blobs into one data record, uploads it once, and destroys the
+buffer after all frames. These commands are omitted without transient draws.
+The compiler packs one copy of each draw's entire source blob in input draw
+order, even when multiple draws reference the same data ID; each copy is
+padded to four bytes. Its workspace supplies the reserved IDs. The generated
+data ID must be less than the supplied data-table capacity and must not be
+defined by input. Input commands must not use the reserved buffer handle.
+Transient bindings contain the packet's expected stride, which MUST match the
+pipeline stride at execution. The buffer binding offset selects the packed
+blob and the draw's first vertex remains local. Resource allocation or
+execution failures follow the backend's existing failure rules.
+
+The compiler emits windows in
 ascending window ID order, one complete frame per window, and passes within
 each window in ascending pass order. Each defined pass emits `LL_PASS_BEGIN`
 with its target and clear color, `GFX_CLEAR_COLOR`, and zero depth fields,
-followed by its draws and `LL_PASS_END`. Each draw emits `LL_BIND_PIPELINE`,
-`LL_BIND_VBUFFER` with zero slot and offset, and `LL_DRAW` with its input
-vertex range. Draws within a pass retain submission order; duplicate draws are
-not removed. Submit-all emits no record.
+followed by its draws and `LL_PASS_END`. Each draw emits the required
+`LL_BIND_PIPELINE` and `LL_BIND_VBUFFER` state changes and an `LL_DRAW` with
+its input vertex range. The default ordered layer retains submission order.
+Explicit opaque or transparent layers allow stable sorting only within
+contiguous same-layer runs of a pass, bounded by other layers: opaque by
+ascending pipeline and transparent by descending finite depth. Classification
+is a caller assertion that reordering is valid. Duplicate draws are not
+removed or merged. Submit-all emits no record.
 
 Tier 2 records emitted from high-level records MUST have zero flags. The output stream MUST be a complete valid Tier 2 stream.
 
@@ -326,7 +351,9 @@ Lowering MUST preserve source identity for every emitted record. The source map 
 - originating Tier 1 byte offset; and
 - originating Tier 1 opcode.
 
-One Tier 1 record MAY map to multiple Tier 2 records. Generated frame records
+One Tier 1 record MAY map to multiple Tier 2 records. Generated scratch
+create, packed data, upload, and destroy records map to the earliest input
+transient draw. Generated frame records
 map to the earliest input pass definition for that window, pass begin/end to
 their pass definition, draw-related records to their draw packet, and copied
 prefix records to themselves. Mapped input offsets need not be monotonic.
@@ -443,7 +470,7 @@ The current baseline test mapping is:
 | Invalid and duplicate handles, skipped frames, and backend failure locations | `GfxGpu.test_invalid_draw_and_duplicate_handle`, `test_handle_boundaries`, `test_acquire_outcomes`, and `test_frame_failure`. |
 | Presentation clear, encoded intermediate color, uploaded vertex data, orientation, and draw ordering | `GfxGpu.test_baseline_image` run via [`capture_baseline_x11.py`](../../vendor/gfx/tests/capture_baseline_x11.py). |
 
-The X11 image fixture draws two identical triangles using the supplied shaders and a 64 by 64 drawable. Their vertices are `(-0.8, -0.8)`, `(0.8, -0.8)`, and `(0, 0.8)`, with all vertices red for the first triangle and blue for the second. It captures the actual presented window on an isolated Xvfb display. The harness checks RGB at `(32,32)`, `(4,4)`, `(14,48)`, and `(14,16)` in top-left framebuffer coordinates. It checks green and white empty-pass clears, an encoded `(0.25, 0.5, 0.75)` clear, and both triangle submission orders, with the two-code-value tolerance above.
+The X11 image fixture draws two identical triangles using the supplied shaders and a 64 by 64 drawable. Their vertices are `(-0.8, -0.8)`, `(0.8, -0.8)`, and `(0, 0.8)`, with all vertices red for the first triangle and blue for the second. It captures the actual presented window on an isolated Xvfb display. The harness checks RGB at `(32,32)`, `(4,4)`, `(14,48)`, and `(14,16)` in top-left framebuffer coordinates. It checks green and white empty-pass clears, an encoded `(0.25, 0.5, 0.75)` clear, and both triangle submission orders with persistent and transient vertices, with the two-code-value tolerance above.
 
 The ordinary test runner does not capture presentation and reports `test_baseline_image` as not run. On Linux, after building the tests, run the image harness with Python 3, Xvfb, and `xwd` available:
 
@@ -464,8 +491,8 @@ The core specification intentionally does not define:
 - shader language reflection or portability;
 - render graph or frame graph behavior;
 - automatic barrier insertion;
-- resource aliasing or transient allocation;
-- pass sorting or draw sorting;
+- resource aliasing or general-purpose transient allocation;
+- draw sorting beyond the explicit Tier 1 layer policies;
 - batching or instancing;
 - scene, mesh, material, camera, or transform semantics;
 - multithreading or parallel command generation;
