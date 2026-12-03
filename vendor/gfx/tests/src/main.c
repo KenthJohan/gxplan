@@ -38,6 +38,15 @@ void GfxTier1_test_layer_sorting(void);
 void GfxTier1_test_capacity(void);
 void GfxTier1_test_execution_mapping(void);
 
+// Testsuite 'GfxMeta'
+void GfxMeta_test_builtin_registration(void);
+void GfxMeta_test_nested_structs(void);
+void GfxMeta_test_descriptor_errors(void);
+void GfxMeta_test_parse_errors(void);
+void GfxMeta_test_round_trip(void);
+void GfxMeta_test_data_and_symbols(void);
+void GfxMeta_test_print_compiled(void);
+
 // Testsuite 'GfxGpu'
 void GfxGpu_setup(void);
 void GfxGpu_teardown(void);
@@ -169,6 +178,37 @@ bake_test_case GfxTier1_testcases[] = {
     }
 };
 
+bake_test_case GfxMeta_testcases[] = {
+    {
+        "test_builtin_registration",
+        GfxMeta_test_builtin_registration
+    },
+    {
+        "test_nested_structs",
+        GfxMeta_test_nested_structs
+    },
+    {
+        "test_descriptor_errors",
+        GfxMeta_test_descriptor_errors
+    },
+    {
+        "test_parse_errors",
+        GfxMeta_test_parse_errors
+    },
+    {
+        "test_round_trip",
+        GfxMeta_test_round_trip
+    },
+    {
+        "test_data_and_symbols",
+        GfxMeta_test_data_and_symbols
+    },
+    {
+        "test_print_compiled",
+        GfxMeta_test_print_compiled
+    }
+};
+
 bake_test_case GfxGpu_testcases[] = {
     {
         "test_demo",
@@ -256,6 +296,13 @@ static bake_test_suite suites[] = {
         GfxTier1_testcases
     },
     {
+        "GfxMeta",
+        NULL,
+        NULL,
+        7,
+        GfxMeta_testcases
+    },
+    {
         "GfxGpu",
         GfxGpu_setup,
         GfxGpu_teardown,
@@ -265,5 +312,5 @@ static bake_test_suite suites[] = {
 };
 
 int main(int argc, char *argv[]) {
-    return bake_test_run("gfx_tests", argc, argv, suites, 3);
+    return bake_test_run("gfx_tests", argc, argv, suites, 4);
 }

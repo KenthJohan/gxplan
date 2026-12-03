@@ -23,7 +23,10 @@ typedef enum {
 	GFX_ERROR_UNSUPPORTED_OPCODE, ///< Opcode is not supported in this API layer.
 	GFX_ERROR_UNSUPPORTED_VALUE, ///< An opcode argument value is unsupported.
 	GFX_ERROR_INVALID_HANDLE, ///< A referenced resource handle is invalid.
-	GFX_ERROR_BACKEND ///< A backend operation failed.
+	GFX_ERROR_BACKEND, ///< A backend operation failed.
+	GFX_ERROR_PARSE, ///< Command text is malformed.
+	GFX_ERROR_UNKNOWN_TYPE, ///< A reflection descriptor names an unregistered type.
+	GFX_ERROR_INVALID_LAYOUT ///< A reflection descriptor does not match a valid record layout.
 } gfx_result_t;
 
 #endif

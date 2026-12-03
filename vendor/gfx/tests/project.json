@@ -42,6 +42,17 @@
                 "test_execution_mapping"
             ]
         }, {
+            "id": "GfxMeta",
+            "testcases": [
+                "test_builtin_registration",
+                "test_nested_structs",
+                "test_descriptor_errors",
+                "test_parse_errors",
+                "test_round_trip",
+                "test_data_and_symbols",
+                "test_print_compiled"
+            ]
+        }, {
             "id": "GfxGpu",
             "setup": true,
             "teardown": true,
