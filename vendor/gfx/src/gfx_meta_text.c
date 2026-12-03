@@ -833,6 +833,8 @@ static void print_data_record(printer_t *pr, const gfx_meta_op_t *op, const gfx_
 
 static void print_record(printer_t *pr, const gfx_cmd_view_t *cmd, const void *stream, uint32_t stream_size)
 {
+	if (pr->flags & GFX_META_PRINT_COMMENTS)
+		sb_printf(&pr->sb, "# record @%u\n", cmd->offset);
 	const gfx_meta_op_t *op = gfx_meta_op_by_opcode(pr->reg, cmd->header.opcode);
 	if (!op) {
 		sb_printf(&pr->sb, "# unknown opcode %u (%u bytes)", cmd->header.opcode, cmd->header.byte_size);
@@ -874,17 +876,15 @@ gfx_result_t gfx_meta_print(const gfx_meta_registry_t *reg, const void *stream, 
 	return finish(&pr, out, capacity, written, it.result.code);
 }
 
-gfx_result_t gfx_meta_print_compiled(const gfx_meta_registry_t *reg, const gfx_compiled_stream_t *compiled, uint32_t flags,
-                                     char *out, uint32_t capacity, uint32_t *written)
+gfx_result_t gfx_meta_print_compiled(const gfx_meta_registry_t *reg, const gfx_compiled_stream_t *compiled, uint32_t flags, char *out, uint32_t capacity, uint32_t *written)
 {
-	if (!reg || !compiled || (compiled->size && !compiled->bytes) || (capacity && !out) ||
-	    (compiled->map_count && !compiled->map))
+	if (!reg || !compiled || (compiled->size && !compiled->bytes) || (capacity && !out) || (compiled->map_count && !compiled->map))
 		return GFX_ERROR_INVALID_ARGUMENT;
 	printer_t pr = {.reg = reg, .sb = {out, capacity, 0, true}, .flags = flags, .found = -1};
 	gfx_cmd_iter_t it = gfx_cmd_iter(compiled->bytes, compiled->size);
 	gfx_cmd_view_t cmd;
 	while (gfx_cmd_next(&it, &cmd)) {
-		for (uint32_t i = 0; i < compiled->map_count; i++) {
+		for (uint32_t i = 0; (flags & GFX_META_PRINT_COMMENTS) && i < compiled->map_count; i++) {
 			const gfx_source_map_entry_t *m = &compiled->map[i];
 			if (m->output_offset != cmd.offset)
 				continue;

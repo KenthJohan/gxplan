@@ -224,7 +224,8 @@ uint32_t gfx_meta_line_for_offset(const gfx_meta_line_t *lines, uint32_t count, 
 /** Print options. */
 typedef enum {
 	GFX_META_PRINT_FULL = 0, ///< Print every data byte so output parses back.
-	GFX_META_PRINT_ABBREVIATE = 1 << 0 ///< Replace large untyped data with its size; output no longer parses.
+	GFX_META_PRINT_ABBREVIATE = 1 << 0, ///< Replace large untyped data with its size; output no longer parses.
+	GFX_META_PRINT_COMMENTS = 1 << 1 ///< Add record offsets and compiled-stream source-map comments.
 } gfx_meta_print_flags_t;
 
 /** Print a stream as text. Records with unregistered opcodes become comments.
@@ -235,8 +236,8 @@ typedef enum {
 gfx_result_t gfx_meta_print(const gfx_meta_registry_t *reg, const void *stream, uint32_t size, uint32_t flags,
                             char *out, uint32_t capacity, uint32_t *written);
 
-/** Print a compiled Tier 2 stream. Each record with a source-map entry is
- * preceded by a comment naming the Tier 1 record it came from.
+/** Print a compiled Tier 2 stream. With GFX_META_PRINT_COMMENTS, records with
+ * source-map entries are preceded by comments naming their Tier 1 origins.
  */
 gfx_result_t gfx_meta_print_compiled(const gfx_meta_registry_t *reg, const gfx_compiled_stream_t *compiled, uint32_t flags,
                                      char *out, uint32_t capacity, uint32_t *written);

@@ -118,6 +118,10 @@ void GfxMeta_test_nested_structs(void)
 	test_assert(!strcmp(printed,
 		"demo id=7 corners=[{pos={x=1 y=-2.5} color=[0 0.5 1]} {pos={x=7 y=6} color=[3 4 5]}]\n"));
 	test_assert(n == strlen(printed));
+	test_assert(gfx_meta_print(&reg, bytes, out.offset, GFX_META_PRINT_COMMENTS, printed, sizeof(printed), NULL) == GFX_OK);
+	test_assert(!strcmp(printed,
+		"# record @0\n"
+		"demo id=7 corners=[{pos={x=1 y=-2.5} color=[0 0.5 1]} {pos={x=7 y=6} color=[3 4 5]}]\n"));
 	test_assert(gfx_meta_print(&reg, bytes, out.offset, 0, printed, 10, &n) == GFX_ERROR_CAPACITY_EXCEEDED);
 	test_assert(strlen(printed) == 9 && n > 9);
 }
@@ -258,6 +262,21 @@ void GfxMeta_test_round_trip(void)
 	test_assert(gfx_meta_print(&reg, second, b.offset, 0, again, sizeof(again), NULL) == GFX_OK);
 	test_assert(!strcmp(text, again));
 
+	test_assert(gfx_meta_print(&reg, first, a.offset, GFX_META_PRINT_COMMENTS, again, sizeof(again), NULL) == GFX_OK);
+	test_assert(parse_text(&reg, again, &b, &err, NULL, NULL) == GFX_OK);
+	test_assert(a.offset == b.offset && !memcmp(first, second, a.offset));
+	gfx_cmd_iter_t offsets = gfx_cmd_iter(first, a.offset);
+	gfx_cmd_view_t record;
+	const char *comment = again;
+	while (gfx_cmd_next(&offsets, &record)) {
+		char expected[32];
+		snprintf(expected, sizeof(expected), "# record @%u\n", record.offset);
+		comment = strstr(comment, expected);
+		test_assert(comment != NULL);
+		comment += strlen(expected);
+	}
+	test_assert(offsets.result.code == GFX_OK && strstr(comment, "# record @") == NULL);
+
 	/* Every registered command appears in the printed text and every enum value survives. */
 	for (uint32_t i = 0; i < gfx_meta_op_count(&reg); i++) {
 		char probe[64];
@@ -390,17 +409,22 @@ void GfxMeta_test_print_compiled(void)
 	static char printed[8192];
 	uint32_t n;
 	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_ABBREVIATE, printed, sizeof(printed), &n) == GFX_OK);
-	test_assert(strstr(printed, "# from DRAW_PACKET @") != NULL);
-	test_assert(strstr(printed, "# from PASS_DEFINE @") != NULL);
+	test_assert(strstr(printed, "# from ") == NULL);
+	test_assert(strstr(printed, "# record @") == NULL);
 	test_assert(strstr(printed, "FRAME_BEGIN window_id=1") != NULL);
 	test_assert(strstr(printed, "PASS_BEGIN ") != NULL && strstr(printed, "DRAW vertex_count=3") != NULL);
 	test_assert(strstr(printed, "FRAME_END window_id=1") != NULL);
 	test_assert(strstr(printed, "...(20 bytes)") != NULL);
 	test_assert(strstr(printed, "vertex_attr [") != NULL);
+	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_ABBREVIATE | GFX_META_PRINT_COMMENTS, printed, sizeof(printed), NULL) == GFX_OK);
+	test_assert(strstr(printed, "# from DRAW_PACKET @") != NULL);
+	test_assert(strstr(printed, "# from PASS_DEFINE @") != NULL);
+	test_assert(strstr(printed, "# record @0\n") != NULL);
+	test_assert(strstr(printed, "...(20 bytes)") != NULL);
 	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_ABBREVIATE, printed, 16, &n) == GFX_ERROR_CAPACITY_EXCEEDED);
 
 	/* The compiled text is valid input too. */
-	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_FULL, printed, sizeof(printed), NULL) == GFX_OK);
+	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_COMMENTS, printed, sizeof(printed), NULL) == GFX_OK);
 	uint8_t reparsed[4096];
 	gfx_bytebuf_t again = {reparsed, 0, sizeof(reparsed)};
 	test_assert(parse_text(&reg, printed, &again, &err, NULL, NULL) == GFX_OK);
