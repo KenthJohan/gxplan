@@ -173,6 +173,7 @@ void GfxMeta_test_parse_errors(void)
 		{"FRAME_BEGIN window_id=1 window_id=2\n", 1},
 		{"FRAME_BEGIN window_id=x\n", 1},
 		{"WINDOW_CREATE present_mode=sometimes\n", 1},
+		{"WINDOW_CREATE present_mode=vsync\n", 1},
 		{"WINDOW_CREATE width=70000\n", 1},
 		{"SET_VIEWPORT x=1.5.2\n", 1},
 		{"PASS_DEFINE clear_rgba=[0 1 2]\n", 1},
@@ -208,24 +209,24 @@ void GfxMeta_test_parse_errors(void)
 
 static const char *all_ops_text =
 	"NOP\n"
-	"WINDOW_CREATE window_id=$w swapchain_tex_id=$target width=640 height=480 present_mode=vsync window_flags=resizable|high_dpi title_data_id=\"Title \\\"q\\\"\"\n"
+	"WINDOW_CREATE window_id=$w swapchain_tex_id=$target width=640 height=480 present_mode=VSYNC window_flags=RESIZABLE|HIGH_DPI title_data_id=\"Title \\\"q\\\"\"\n"
 	"WINDOW_RESIZE window_id=$w width=800 height=600\n"
 	"FRAME_BEGIN window_id=$w\n"
 	"FRAME_END window_id=$w\n"
-	"BUFFER_CREATE buffer_id=$b size_bytes=64 usage_flags=vertex|dynamic\n"
+	"BUFFER_CREATE buffer_id=$b size_bytes=64 usage_flags=VERTEX|DYNAMIC\n"
 	"BUFFER_UPLOAD buffer_id=$b dst_offset=16 data_id=hex(\"00 01 02 ff\")\n"
-	"TEXTURE_CREATE tex_id=$t width=4 height=4 format=rgba8_srgb usage_flags=sampled|render_target\n"
+	"TEXTURE_CREATE tex_id=$t width=4 height=4 format=RGBA8_SRGB usage_flags=SAMPLED|RENDER_TARGET\n"
 	"TEXTURE_UPLOAD tex_id=$t x=1 y=2 width=3 height=4 data_id=hex(\"0a\")\n"
-	"SHADER_CREATE shader_id=$vs stage=vertex format=spirv code_data_id=hex(\"03 02 23 07\") entrypoint_data_id=\"main\" sampler_count=1 storage_texture_count=2 storage_buffer_count=3 uniform_buffer_count=4\n"
-	"PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$vs target_window_id=$w vertex_stride=20 attr_count=2 topology=triangle_strip cull_mode=back depth_test=lequal blend_mode=additive attrs_data_id=[{location=0 format=float2 offset=0} {location=1 format=float3 offset=8}]\n"
-	"PASS_BEGIN color_tex_id=$target depth_tex_id=$t clear_flags=color|depth clear_rgba=[0.25 0.5 0.75 1] clear_depth=1\n"
+	"SHADER_CREATE shader_id=$vs stage=VERTEX format=SPIRV code_data_id=hex(\"03 02 23 07\") entrypoint_data_id=\"main\" sampler_count=1 storage_texture_count=2 storage_buffer_count=3 uniform_buffer_count=4\n"
+	"PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$vs target_window_id=$w vertex_stride=20 attr_count=2 topology=TRIANGLE_STRIP cull_mode=BACK depth_test=LEQUAL blend_mode=ADDITIVE attrs_data_id=[{location=0 format=FLOAT2 offset=0} {location=1 format=FLOAT3 offset=8}]\n"
+	"PASS_BEGIN color_tex_id=$target depth_tex_id=$t clear_flags=COLOR|DEPTH clear_rgba=[0.25 0.5 0.75 1] clear_depth=1\n"
 	"SET_VIEWPORT x=0 y=0 width=640 height=480 min_depth=0 max_depth=1\n"
 	"SET_SCISSOR x=-1 y=-2 width=3 height=4\n"
 	"BIND_PIPELINE pipeline_id=$p\n"
 	"BIND_VBUFFER slot=1 buffer_id=$b offset_bytes=8 expected_stride=20\n"
-	"BIND_IBUFFER buffer_id=$b offset_bytes=4 index_type=u32\n"
-	"BIND_UNIFORM stage=fragment slot=2 data_id=hex(\"00 00 80 3f\")\n"
-	"BIND_TEXTURE slot=3 sampler_flags=linear|repeat tex_id=$t\n"
+	"BIND_IBUFFER buffer_id=$b offset_bytes=4 index_type=U32\n"
+	"BIND_UNIFORM stage=FRAGMENT slot=2 data_id=hex(\"00 00 80 3f\")\n"
+	"BIND_TEXTURE slot=3 sampler_flags=LINEAR|REPEAT tex_id=$t\n"
 	"DRAW vertex_count=3 first_vertex=1\n"
 	"DRAW_INDEXED index_count=6 first_index=2 vertex_offset=-4\n"
 	"PASS_END\n"
@@ -235,7 +236,7 @@ static const char *all_ops_text =
 	"PIPELINE_DESTROY pipeline_id=$p\n"
 	"WINDOW_DESTROY window_id=$w\n"
 	"PASS_DEFINE pass_id=$pass window_id=$w pass_order=2 color_target=$target clear_rgba=[0 0 0 1]\n"
-	"DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_buffer_id=$b first_vertex=1 vertex_count=3 vertex_data_id=hex(\"01 02\") vertex_stride=8 layer=transparent depth=0.5\n"
+	"DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_buffer_id=$b first_vertex=1 vertex_count=3 vertex_data_id=hex(\"01 02\") vertex_stride=8 layer=TRANSPARENT depth=0.5\n"
 	"FRAME_SUBMIT_ALL\n";
 
 void GfxMeta_test_round_trip(void)
@@ -264,8 +265,8 @@ void GfxMeta_test_round_trip(void)
 		if (gfx_meta_op_at(&reg, i)->opcode != GFX_OP_LL_DATA)
 			test_assert(strstr(text, probe) != NULL || !strncmp(text, probe + 1, strlen(probe) - 1));
 	}
-	test_assert(strstr(text, "window_flags=resizable|high_dpi") != NULL);
-	test_assert(strstr(text, "sampler_flags=linear|repeat") != NULL);
+	test_assert(strstr(text, "window_flags=RESIZABLE|HIGH_DPI") != NULL);
+	test_assert(strstr(text, "sampler_flags=LINEAR|REPEAT") != NULL);
 	test_assert(strstr(text, "SET_SCISSOR x=-1 y=-2") != NULL);
 	test_assert(strstr(text, "vertex_stride=20") != NULL);
 
@@ -340,9 +341,9 @@ void GfxMeta_test_data_and_symbols(void)
 	test_assert(strstr(printed, "DATA 1 hex(") != NULL); /* vertex_data_id has no element type */
 	uint8_t pipeline_bytes[512];
 	gfx_bytebuf_t p = {pipeline_bytes, 0, sizeof(pipeline_bytes)};
-	test_assert(parse_text(&reg, "PIPELINE_CREATE pipeline_id=1 attrs_data_id=[{location=3 format=float4 offset=12}]\n", &p, &err, NULL, NULL) == GFX_OK);
+	test_assert(parse_text(&reg, "PIPELINE_CREATE pipeline_id=1 attrs_data_id=[{location=3 format=FLOAT4 offset=12}]\n", &p, &err, NULL, NULL) == GFX_OK);
 	test_assert(gfx_meta_print(&reg, pipeline_bytes, p.offset, 0, printed, sizeof(printed), NULL) == GFX_OK);
-	test_assert(strstr(printed, "DATA 1 vertex_attr [\n    {location=3 format=float4 offset=12}\n]") != NULL);
+	test_assert(strstr(printed, "DATA 1 vertex_attr [\n    {location=3 format=FLOAT4 offset=12}\n]") != NULL);
 	test_assert(strstr(printed, "attrs_data_id=1") != NULL);
 	uint8_t again_bytes[512];
 	gfx_bytebuf_t again = {again_bytes, 0, sizeof(again_bytes)};
@@ -365,9 +366,9 @@ void GfxMeta_test_print_compiled(void)
 
 	const char *text =
 		"WINDOW_CREATE window_id=$w swapchain_tex_id=$t width=64 height=64 title_data_id=\"w\"\n"
-		"SHADER_CREATE shader_id=$vs stage=vertex format=spirv code_data_id=hex(\"03 02 23 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\") entrypoint_data_id=\"main\"\n"
-		"SHADER_CREATE shader_id=$fs stage=fragment format=spirv code_data_id=hex(\"03 02 23 07\") entrypoint_data_id=\"main\"\n"
-		"PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$fs target_window_id=$w vertex_stride=8 attr_count=1 attrs_data_id=[{location=0 format=float2 offset=0}]\n"
+		"SHADER_CREATE shader_id=$vs stage=VERTEX format=SPIRV code_data_id=hex(\"03 02 23 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\") entrypoint_data_id=\"main\"\n"
+		"SHADER_CREATE shader_id=$fs stage=FRAGMENT format=SPIRV code_data_id=hex(\"03 02 23 07\") entrypoint_data_id=\"main\"\n"
+		"PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$fs target_window_id=$w vertex_stride=8 attr_count=1 attrs_data_id=[{location=0 format=FLOAT2 offset=0}]\n"
 		"PASS_DEFINE pass_id=$pass window_id=$w color_target=$t clear_rgba=[0 0 0 1]\n"
 		"DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_count=3 vertex_data_id=hex(\"00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 00\") vertex_stride=8\n"
 		"FRAME_SUBMIT_ALL\n";

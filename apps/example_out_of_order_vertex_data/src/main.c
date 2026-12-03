@@ -9,14 +9,24 @@
 #include <string.h>
 
 enum {
-	WINDOW = 1, TARGET,
-	PIPELINE = 1, BUFFER, VERTEX_SHADER, FRAGMENT_SHADER,
+	WINDOW = 1,
+	TARGET,
+	PIPELINE = 1,
+	BUFFER,
+	VERTEX_SHADER,
+	FRAGMENT_SHADER,
 	PASS = 1
 };
 
 enum {
-	TITLE = 1, VERTEX_BLUE, VERTEX_RED, VERTEX_GREEN,
-	VS_CODE, FS_CODE, ENTRYPOINT, ATTRIBUTES
+	TITLE = 1,
+	VERTEX_BLUE,
+	VERTEX_RED,
+	VERTEX_GREEN,
+	VS_CODE,
+	FS_CODE,
+	ENTRYPOINT,
+	ATTRIBUTES
 };
 
 typedef struct {
@@ -25,46 +35,29 @@ typedef struct {
 } vertex_t;
 
 static const vertex_t red_triangle[] = {
-	{{-0.8f, -0.8f}, {1, 0, 0}}, {{0.8f, -0.8f}, {1, 0, 0}}, {{0, 0.8f}, {1, 0, 0}}
-};
+{{-0.8f, -0.8f}, {1, 0, 0}}, {{0.8f, -0.8f}, {1, 0, 0}}, {{0, 0.8f}, {1, 0, 0}}};
 
 static const vertex_t green_triangle[] = {
-	{{-0.7f, -0.7f}, {0, 1, 0}}, {{0.7f, -0.7f}, {0, 1, 0}}, {{0, 0.7f}, {0, 1, 0}}
-};
+{{-0.7f, -0.7f}, {0, 1, 0}}, {{0.7f, -0.7f}, {0, 1, 0}}, {{0, 0.7f}, {0, 1, 0}}};
 
 static const vertex_t blue_triangle[] = {
-	{{-0.4f, -0.4f}, {0, 0, 1}}, {{0.4f, -0.4f}, {0, 0, 1}}, {{0, 0.4f}, {0, 0, 1}}
-};
+{{-0.4f, -0.4f}, {0, 0, 1}}, {{0.4f, -0.4f}, {0, 0, 1}}, {{0, 0.4f}, {0, 0, 1}}};
 
 static gfx_result_t record_setup(gfx_bytebuf_t *stream)
 {
-	const char title[] = "Out-of-order vertex submissions";
-	const char entry[] = "main";
+	const char              title[] = "Out-of-order vertex submissions";
+	const char              entry[] = "main";
 	const gfx_vertex_attr_t attrs[] = {
-		{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)},
-		{.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}
-	};
+	{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)},
+	{.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
 	cmd_window_create_t window = {
-		.header = {GFX_OP_LL_WINDOW_CREATE, 0, sizeof(window)}, .window_id = WINDOW,
-		.swapchain_tex_id = TARGET, .width = 640, .height = 480,
-		.present_mode = GFX_PRESENT_VSYNC, .window_flags = GFX_WINDOW_RESIZABLE | GFX_WINDOW_HIGH_DPI,
-		.title_data_id = TITLE
-	};
+	.header = {GFX_OP_LL_WINDOW_CREATE, 0, sizeof(window)}, .window_id = WINDOW, .swapchain_tex_id = TARGET, .width = 640, .height = 480, .present_mode = GFX_PRESENT_VSYNC, .window_flags = GFX_WINDOW_RESIZABLE | GFX_WINDOW_HIGH_DPI, .title_data_id = TITLE};
 	cmd_shader_create_t vs = {
-		.header = {GFX_OP_LL_SHADER_CREATE, 0, sizeof(vs)}, .shader_id = VERTEX_SHADER,
-		.stage = GFX_STAGE_VERTEX, .format = GFX_SHADER_SPIRV, .code_data_id = VS_CODE, .entrypoint_data_id = ENTRYPOINT
-	};
+	.header = {GFX_OP_LL_SHADER_CREATE, 0, sizeof(vs)}, .shader_id = VERTEX_SHADER, .stage = GFX_STAGE_VERTEX, .format = GFX_SHADER_SPIRV, .code_data_id = VS_CODE, .entrypoint_data_id = ENTRYPOINT};
 	cmd_shader_create_t fs = {
-		.header = {GFX_OP_LL_SHADER_CREATE, 0, sizeof(fs)}, .shader_id = FRAGMENT_SHADER,
-		.stage = GFX_STAGE_FRAGMENT, .format = GFX_SHADER_SPIRV, .code_data_id = FS_CODE, .entrypoint_data_id = ENTRYPOINT
-	};
+	.header = {GFX_OP_LL_SHADER_CREATE, 0, sizeof(fs)}, .shader_id = FRAGMENT_SHADER, .stage = GFX_STAGE_FRAGMENT, .format = GFX_SHADER_SPIRV, .code_data_id = FS_CODE, .entrypoint_data_id = ENTRYPOINT};
 	cmd_pipeline_create_t pipeline = {
-		.header = {GFX_OP_LL_PIPELINE_CREATE, 0, sizeof(pipeline)}, .pipeline_id = PIPELINE,
-		.vs_id = VERTEX_SHADER, .fs_id = FRAGMENT_SHADER, .target_window_id = WINDOW,
-		.vertex_stride = sizeof(vertex_t), .attr_count = 2, .topology = GFX_TOPOLOGY_TRIANGLES,
-		.cull_mode = GFX_CULL_NONE, .depth_test = GFX_DEPTH_OFF, .blend_mode = GFX_BLEND_OPAQUE,
-		.attrs_data_id = ATTRIBUTES
-	};
+	.header = {GFX_OP_LL_PIPELINE_CREATE, 0, sizeof(pipeline)}, .pipeline_id = PIPELINE, .vs_id = VERTEX_SHADER, .fs_id = FRAGMENT_SHADER, .target_window_id = WINDOW, .vertex_stride = sizeof(vertex_t), .attr_count = 2, .topology = GFX_TOPOLOGY_TRIANGLES, .cull_mode = GFX_CULL_NONE, .depth_test = GFX_DEPTH_OFF, .blend_mode = GFX_BLEND_OPAQUE, .attrs_data_id = ATTRIBUTES};
 	gfx_result_t result;
 	if ((result = gfx_cmd_push_data(stream, TITLE, title, sizeof(title) - 1)) != GFX_OK ||
 	    (result = gfx_cmd_push(stream, &window)) != GFX_OK ||
@@ -81,15 +74,11 @@ static gfx_result_t record_setup(gfx_bytebuf_t *stream)
 static gfx_result_t record_frame(gfx_bytebuf_t *stream)
 {
 	gfx_hl_pass_define_t pass = {
-		.header = {GFX_OP_HL_PASS_DEFINE, 0, sizeof(pass)}, .pass_id = PASS,
-		.window_id = WINDOW, .color_target = TARGET, .clear_rgba = {0.08f, 0.1f, 0.15f, 1}
-	};
+	.header = {GFX_OP_HL_PASS_DEFINE, 0, sizeof(pass)}, .pass_id = PASS, .window_id = WINDOW, .color_target = TARGET, .clear_rgba = {0.08f, 0.1f, 0.15f, 1}};
 	gfx_hl_draw_packet_t draw = {
-		.header = {GFX_OP_HL_DRAW_PACKET, 0, sizeof(draw)}, .pass_id = PASS,
-		.pipeline_id = PIPELINE, .vertex_stride = sizeof(vertex_t), .vertex_count = 3
-	};
+	.header = {GFX_OP_HL_DRAW_PACKET, 0, sizeof(draw)}, .pass_id = PASS, .pipeline_id = PIPELINE, .vertex_stride = sizeof(vertex_t), .vertex_count = 3};
 	gfx_cmd_header_t submit = {GFX_OP_HL_FRAME_SUBMIT_ALL, 0, sizeof(submit)};
-	gfx_result_t result;
+	gfx_result_t     result;
 	if ((result = gfx_cmd_push(stream, &pass)) != GFX_OK ||
 	    (result = gfx_cmd_push_data(stream, VERTEX_BLUE, blue_triangle, sizeof(blue_triangle))) != GFX_OK ||
 	    (result = gfx_cmd_push_data(stream, VERTEX_RED, red_triangle, sizeof(red_triangle))) != GFX_OK)
@@ -112,7 +101,7 @@ int main(int argc, char **argv)
 	unsigned long frame_limit = 0;
 	if (argc == 3 && strcmp(argv[1], "--frames") == 0) {
 		char *end;
-		errno = 0;
+		errno       = 0;
 		frame_limit = strtoul(argv[2], &end, 10);
 		if (errno || argv[2][0] == '-' || end == argv[2] || *end || !frame_limit) {
 			fprintf(stderr, "invalid frame count: %s\n", argv[2]);
@@ -126,27 +115,25 @@ int main(int argc, char **argv)
 		fprintf(stderr, "SDL initialization failed: %s\n", SDL_GetError());
 		return 1;
 	}
-	const char *error = NULL;
+	const char           *error   = NULL;
 	gfx_backend_sdlgpu_t *backend = gfx_backend_sdlgpu_create(&error);
 	if (!backend) {
 		fprintf(stderr, "GPU creation failed: %s\n", error);
 		SDL_Quit();
 		return 1;
 	}
-	uint8_t input_bytes[16384], output_bytes[4096];
-	gfx_bytebuf_t input = {.buf = input_bytes, .capacity = sizeof(input_bytes)};
-	gfx_bytebuf_t output = {.buf = output_bytes, .capacity = sizeof(output_bytes)};
-	gfx_data_entry_t entries[9];
-	gfx_data_table_t table = {entries, 9};
-	uint32_t passes[1], draws[3];
+	uint8_t               input_bytes[16384], output_bytes[4096];
+	gfx_bytebuf_t         input  = {.buf = input_bytes, .capacity = sizeof(input_bytes)};
+	gfx_bytebuf_t         output = {.buf = output_bytes, .capacity = sizeof(output_bytes)};
+	gfx_data_entry_t      entries[9];
+	gfx_data_table_t      table = {entries, 9};
+	uint32_t              passes[1], draws[3];
 	gfx_tier1_workspace_t workspace = {
-		.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 3,
-		.scratch_buffer_id = BUFFER, .scratch_data_id = ATTRIBUTES
-	};
+	.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 3, .scratch_buffer_id = BUFFER, .scratch_data_id = ATTRIBUTES};
 	gfx_source_map_entry_t map[32];
-	gfx_compiled_stream_t compiled;
-	bool ok = true;
-	gfx_result_t recording = record_setup(&input);
+	gfx_compiled_stream_t  compiled;
+	bool                   ok        = true;
+	gfx_result_t           recording = record_setup(&input);
 	if (recording != GFX_OK) {
 		fprintf(stderr, "setup recording failed: %d\n", recording);
 		ok = false;
@@ -154,12 +141,12 @@ int main(int argc, char **argv)
 		gfx_execution_result_t result = gfx_backend_sdlgpu_execute(backend, input.buf, input.offset, table);
 		if (result.code != GFX_OK) {
 			fprintf(stderr, "setup failed: code=%d offset=%u opcode=%u: %s\n",
-			        result.code, result.offset, result.opcode, result.message ? result.message : "validation failed");
+			result.code, result.offset, result.opcode, result.message ? result.message : "validation failed");
 			ok = false;
 		}
 	}
-	unsigned long frames = 0;
-	bool running = ok;
+	unsigned long frames  = 0;
+	bool          running = ok;
 	while (running) {
 		SDL_Event event;
 		while (SDL_PollEvent(&event))
@@ -168,7 +155,7 @@ int main(int argc, char **argv)
 		if (!running)
 			break;
 		input.offset = 0;
-		recording = record_frame(&input);
+		recording    = record_frame(&input);
 		if (recording != GFX_OK) {
 			fprintf(stderr, "frame recording failed: %d\n", recording);
 			ok = false;
@@ -183,8 +170,8 @@ int main(int argc, char **argv)
 		gfx_compiled_execution_result_t result = gfx_backend_sdlgpu_execute_compiled(backend, &compiled, table);
 		if (result.execution.code != GFX_OK) {
 			fprintf(stderr, "frame execution failed: code=%d offset=%u opcode=%u input_offset=%u input_opcode=%u: %s\n",
-			        result.execution.code, result.execution.offset, result.execution.opcode, result.input_offset, result.input_opcode,
-			        result.execution.message ? result.execution.message : "validation failed");
+			result.execution.code, result.execution.offset, result.execution.opcode, result.input_offset, result.input_opcode,
+			result.execution.message ? result.execution.message : "validation failed");
 			ok = false;
 			break;
 		}

@@ -45,12 +45,12 @@ static void print_stream(const char *title, const uint8_t *bytes, uint32_t size)
 
 static gfx_result_t record_frame(gfx_bytebuf_t *stream)
 {
-	gfx_result_t        append_result;
-	gfx_hl_pass_define_t pass = {.header = {.opcode = GFX_OP_HL_PASS_DEFINE, .byte_size = sizeof(pass)}, .pass_id = 10, .window_id = 1, .color_target = 2, .clear_rgba = {0.08f, 0.1f, 0.15f, 1.0f}};
-	gfx_hl_pass_define_t other = {.header = {.opcode = GFX_OP_HL_PASS_DEFINE, .byte_size = sizeof(other)}, .pass_id = 20, .window_id = 2, .color_target = 3, .clear_rgba = {0.1f, 0.2f, 0.3f, 1.0f}};
-	gfx_hl_draw_packet_t first = {.header = {.opcode = GFX_OP_HL_DRAW_PACKET, .byte_size = sizeof(first)}, .pass_id = 10, .pipeline_id = 10, .vertex_buffer_id = 20, .vertex_count = 3};
+	gfx_result_t         append_result;
+	gfx_hl_pass_define_t pass   = {.header = {.opcode = GFX_OP_HL_PASS_DEFINE, .byte_size = sizeof(pass)}, .pass_id = 10, .window_id = 1, .color_target = 2, .clear_rgba = {0.08f, 0.1f, 0.15f, 1.0f}};
+	gfx_hl_pass_define_t other  = {.header = {.opcode = GFX_OP_HL_PASS_DEFINE, .byte_size = sizeof(other)}, .pass_id = 20, .window_id = 2, .color_target = 3, .clear_rgba = {0.1f, 0.2f, 0.3f, 1.0f}};
+	gfx_hl_draw_packet_t first  = {.header = {.opcode = GFX_OP_HL_DRAW_PACKET, .byte_size = sizeof(first)}, .pass_id = 10, .pipeline_id = 10, .vertex_buffer_id = 20, .vertex_count = 3};
 	gfx_hl_draw_packet_t second = {.header = {.opcode = GFX_OP_HL_DRAW_PACKET, .byte_size = sizeof(second)}, .pass_id = 20, .pipeline_id = 11, .vertex_buffer_id = 21, .vertex_count = 6};
-	gfx_cmd_header_t end = {.opcode = GFX_OP_HL_FRAME_SUBMIT_ALL, .byte_size = sizeof(end)};
+	gfx_cmd_header_t     end    = {.opcode = GFX_OP_HL_FRAME_SUBMIT_ALL, .byte_size = sizeof(end)};
 	if ((append_result = gfx_cmd_push(stream, &pass)) != GFX_OK ||
 	    (append_result = gfx_cmd_push(stream, &first)) != GFX_OK ||
 	    (append_result = gfx_cmd_push(stream, &other)) != GFX_OK ||
@@ -74,7 +74,7 @@ int main(void)
 	gfx_data_entry_t       entries[1];
 	gfx_data_table_t       table = {.entries = entries, .capacity = sizeof(entries) / sizeof(entries[0])};
 	uint32_t               passes[2], draws[3];
-	gfx_tier1_workspace_t workspace = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 3};
+	gfx_tier1_workspace_t  workspace = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 3};
 
 	gfx_result_t recorded = record_frame(&input);
 	if (recorded != GFX_OK) {
@@ -82,7 +82,7 @@ int main(void)
 		return 1;
 	}
 	gfx_tier1_workspace_size_t required;
-	gfx_validation_result_t result = gfx_tier1_workspace_size(input.buf, input.offset, &required);
+	gfx_validation_result_t    result = gfx_tier1_workspace_size(input.buf, input.offset, &required);
 	if (result.code != GFX_OK || required.passes > workspace.pass_capacity || required.draws > workspace.draw_capacity) {
 		fprintf(stderr, "workspace sizing failed: %d\n", result.code);
 		return 1;

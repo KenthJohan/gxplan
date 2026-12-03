@@ -6,44 +6,44 @@
 #define EV(n, v) {n, (uint32_t)(v)}
 
 static const gfx_meta_enum_value_t window_flags_v[] = {
-	EV("none", GFX_WINDOW_NONE), EV("resizable", GFX_WINDOW_RESIZABLE), EV("borderless", GFX_WINDOW_BORDERLESS),
-	EV("fullscreen", GFX_WINDOW_FULLSCREEN), EV("high_dpi", GFX_WINDOW_HIGH_DPI)};
+	EV("NONE", GFX_WINDOW_NONE), EV("RESIZABLE", GFX_WINDOW_RESIZABLE), EV("BORDERLESS", GFX_WINDOW_BORDERLESS),
+	EV("FULLSCREEN", GFX_WINDOW_FULLSCREEN), EV("HIGH_DPI", GFX_WINDOW_HIGH_DPI)};
 static const gfx_meta_enum_value_t present_mode_v[] = {
-	EV("immediate", GFX_PRESENT_IMMEDIATE), EV("vsync", GFX_PRESENT_VSYNC), EV("mailbox", GFX_PRESENT_MAILBOX)};
+	EV("IMMEDIATE", GFX_PRESENT_IMMEDIATE), EV("VSYNC", GFX_PRESENT_VSYNC), EV("MAILBOX", GFX_PRESENT_MAILBOX)};
 static const gfx_meta_enum_value_t buffer_usage_v[] = {
-	EV("vertex", GFX_BUFFER_VERTEX), EV("index", GFX_BUFFER_INDEX), EV("uniform", GFX_BUFFER_UNIFORM),
-	EV("dynamic", GFX_BUFFER_DYNAMIC)};
+	EV("VERTEX", GFX_BUFFER_VERTEX), EV("INDEX", GFX_BUFFER_INDEX), EV("UNIFORM", GFX_BUFFER_UNIFORM),
+	EV("DYNAMIC", GFX_BUFFER_DYNAMIC)};
 static const gfx_meta_enum_value_t texture_format_v[] = {
-	EV("rgba8_unorm", GFX_FORMAT_RGBA8_UNORM), EV("rgba8_srgb", GFX_FORMAT_RGBA8_SRGB),
-	EV("r8_unorm", GFX_FORMAT_R8_UNORM), EV("rgba16_float", GFX_FORMAT_RGBA16_FLOAT),
-	EV("depth24_stencil8", GFX_FORMAT_DEPTH24_STENCIL8), EV("depth32_float", GFX_FORMAT_DEPTH32_FLOAT)};
+	EV("RGBA8_UNORM", GFX_FORMAT_RGBA8_UNORM), EV("RGBA8_SRGB", GFX_FORMAT_RGBA8_SRGB),
+	EV("R8_UNORM", GFX_FORMAT_R8_UNORM), EV("RGBA16_FLOAT", GFX_FORMAT_RGBA16_FLOAT),
+	EV("DEPTH24_STENCIL8", GFX_FORMAT_DEPTH24_STENCIL8), EV("DEPTH32_FLOAT", GFX_FORMAT_DEPTH32_FLOAT)};
 static const gfx_meta_enum_value_t texture_usage_v[] = {
-	EV("sampled", GFX_TEXTURE_SAMPLED), EV("render_target", GFX_TEXTURE_RENDER_TARGET)};
+	EV("SAMPLED", GFX_TEXTURE_SAMPLED), EV("RENDER_TARGET", GFX_TEXTURE_RENDER_TARGET)};
 static const gfx_meta_enum_value_t shader_stage_v[] = {
-	EV("vertex", GFX_STAGE_VERTEX), EV("fragment", GFX_STAGE_FRAGMENT)};
-static const gfx_meta_enum_value_t shader_format_v[] = {EV("spirv", GFX_SHADER_SPIRV)};
+	EV("VERTEX", GFX_STAGE_VERTEX), EV("FRAGMENT", GFX_STAGE_FRAGMENT)};
+static const gfx_meta_enum_value_t shader_format_v[] = {EV("SPIRV", GFX_SHADER_SPIRV)};
 static const gfx_meta_enum_value_t attr_format_v[] = {
-	EV("float", GFX_ATTR_FLOAT), EV("float2", GFX_ATTR_FLOAT2), EV("float3", GFX_ATTR_FLOAT3),
-	EV("float4", GFX_ATTR_FLOAT4), EV("ubyte4_norm", GFX_ATTR_UBYTE4_NORM), EV("short2_norm", GFX_ATTR_SHORT2_NORM)};
+	EV("FLOAT", GFX_ATTR_FLOAT), EV("FLOAT2", GFX_ATTR_FLOAT2), EV("FLOAT3", GFX_ATTR_FLOAT3),
+	EV("FLOAT4", GFX_ATTR_FLOAT4), EV("UBYTE4_NORM", GFX_ATTR_UBYTE4_NORM), EV("SHORT2_NORM", GFX_ATTR_SHORT2_NORM)};
 static const gfx_meta_enum_value_t topology_v[] = {
-	EV("triangles", GFX_TOPOLOGY_TRIANGLES), EV("triangle_strip", GFX_TOPOLOGY_TRIANGLE_STRIP),
-	EV("lines", GFX_TOPOLOGY_LINES), EV("line_strip", GFX_TOPOLOGY_LINE_STRIP), EV("points", GFX_TOPOLOGY_POINTS)};
+	EV("TRIANGLES", GFX_TOPOLOGY_TRIANGLES), EV("TRIANGLE_STRIP", GFX_TOPOLOGY_TRIANGLE_STRIP),
+	EV("LINES", GFX_TOPOLOGY_LINES), EV("LINE_STRIP", GFX_TOPOLOGY_LINE_STRIP), EV("POINTS", GFX_TOPOLOGY_POINTS)};
 static const gfx_meta_enum_value_t cull_mode_v[] = {
-	EV("none", GFX_CULL_NONE), EV("front", GFX_CULL_FRONT), EV("back", GFX_CULL_BACK)};
+	EV("NONE", GFX_CULL_NONE), EV("FRONT", GFX_CULL_FRONT), EV("BACK", GFX_CULL_BACK)};
 static const gfx_meta_enum_value_t depth_mode_v[] = {
-	EV("off", GFX_DEPTH_OFF), EV("less", GFX_DEPTH_LESS), EV("lequal", GFX_DEPTH_LEQUAL),
-	EV("read_only", GFX_DEPTH_READ_ONLY)};
+	EV("OFF", GFX_DEPTH_OFF), EV("LESS", GFX_DEPTH_LESS), EV("LEQUAL", GFX_DEPTH_LEQUAL),
+	EV("READ_ONLY", GFX_DEPTH_READ_ONLY)};
 static const gfx_meta_enum_value_t blend_mode_v[] = {
-	EV("opaque", GFX_BLEND_OPAQUE), EV("alpha", GFX_BLEND_ALPHA), EV("premul_alpha", GFX_BLEND_PREMUL_ALPHA),
-	EV("additive", GFX_BLEND_ADDITIVE)};
+	EV("OPAQUE", GFX_BLEND_OPAQUE), EV("ALPHA", GFX_BLEND_ALPHA), EV("PREMUL_ALPHA", GFX_BLEND_PREMUL_ALPHA),
+	EV("ADDITIVE", GFX_BLEND_ADDITIVE)};
 static const gfx_meta_enum_value_t clear_flags_v[] = {
-	EV("none", GFX_CLEAR_NONE), EV("color", GFX_CLEAR_COLOR), EV("depth", GFX_CLEAR_DEPTH)};
-static const gfx_meta_enum_value_t index_type_v[] = {EV("u16", GFX_INDEX_U16), EV("u32", GFX_INDEX_U32)};
+	EV("NONE", GFX_CLEAR_NONE), EV("COLOR", GFX_CLEAR_COLOR), EV("DEPTH", GFX_CLEAR_DEPTH)};
+static const gfx_meta_enum_value_t index_type_v[] = {EV("U16", GFX_INDEX_U16), EV("U32", GFX_INDEX_U32)};
 static const gfx_meta_enum_value_t sampler_flags_v[] = {
-	EV("nearest", GFX_SAMPLER_NEAREST), EV("clamp", GFX_SAMPLER_CLAMP), EV("linear", GFX_SAMPLER_LINEAR),
-	EV("repeat", GFX_SAMPLER_REPEAT)};
+	EV("NEAREST", GFX_SAMPLER_NEAREST), EV("CLAMP", GFX_SAMPLER_CLAMP), EV("LINEAR", GFX_SAMPLER_LINEAR),
+	EV("REPEAT", GFX_SAMPLER_REPEAT)};
 static const gfx_meta_enum_value_t draw_layer_v[] = {
-	EV("ordered", GFX_DRAW_ORDERED), EV("opaque", GFX_DRAW_OPAQUE), EV("transparent", GFX_DRAW_TRANSPARENT)};
+	EV("ORDERED", GFX_DRAW_ORDERED), EV("OPAQUE", GFX_DRAW_OPAQUE), EV("TRANSPARENT", GFX_DRAW_TRANSPARENT)};
 
 #define EN(n, size, flags) {#n, n##_v, COUNT(n##_v), size, flags}
 static const gfx_meta_enum_t enums[] = {
