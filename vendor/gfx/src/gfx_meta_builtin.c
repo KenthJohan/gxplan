@@ -162,38 +162,38 @@ static const gfx_meta_struct_t structs[] = {
 	ST(bind_texture, cmd_bind_texture_t), ST(draw, cmd_draw_t), ST(draw_indexed, cmd_draw_indexed_t),
 	ST(pass_define, gfx_hl_pass_define_t), ST(draw_packet, gfx_hl_draw_packet_t)};
 
-static const struct { uint16_t opcode; const char *name; const char *type; } ops[] = {
-	{GFX_OP_LL_NOP, "nop", "header_only"},
-	{GFX_OP_LL_WINDOW_CREATE, "window_create", "window_create"},
-	{GFX_OP_LL_WINDOW_RESIZE, "window_resize", "window_resize"},
-	{GFX_OP_LL_WINDOW_DESTROY, "window_destroy", "window_destroy"},
-	{GFX_OP_LL_FRAME_BEGIN, "frame_begin", "frame"},
-	{GFX_OP_LL_FRAME_END, "frame_end", "frame"},
-	{GFX_OP_LL_DATA, "data", NULL},
-	{GFX_OP_LL_BUFFER_CREATE, "buffer_create", "buffer_create"},
-	{GFX_OP_LL_BUFFER_UPLOAD, "buffer_upload", "buffer_upload"},
-	{GFX_OP_LL_BUFFER_DESTROY, "buffer_destroy", "buffer_destroy"},
-	{GFX_OP_LL_TEXTURE_CREATE, "texture_create", "texture_create"},
-	{GFX_OP_LL_TEXTURE_UPLOAD, "texture_upload", "texture_upload"},
-	{GFX_OP_LL_TEXTURE_DESTROY, "texture_destroy", "texture_destroy"},
-	{GFX_OP_LL_SHADER_CREATE, "shader_create", "shader_create"},
-	{GFX_OP_LL_SHADER_DESTROY, "shader_destroy", "shader_destroy"},
-	{GFX_OP_LL_PIPELINE_CREATE, "pipeline_create", "pipeline_create"},
-	{GFX_OP_LL_PIPELINE_DESTROY, "pipeline_destroy", "pipeline_destroy"},
-	{GFX_OP_LL_PASS_BEGIN, "pass_begin", "pass_begin"},
-	{GFX_OP_LL_PASS_END, "pass_end", "header_only"},
-	{GFX_OP_LL_SET_VIEWPORT, "set_viewport", "set_viewport"},
-	{GFX_OP_LL_SET_SCISSOR, "set_scissor", "set_scissor"},
-	{GFX_OP_LL_BIND_PIPELINE, "bind_pipeline", "bind_pipeline"},
-	{GFX_OP_LL_BIND_VBUFFER, "bind_vbuffer", "bind_vbuffer"},
-	{GFX_OP_LL_BIND_IBUFFER, "bind_ibuffer", "bind_ibuffer"},
-	{GFX_OP_LL_BIND_UNIFORM, "bind_uniform", "bind_uniform"},
-	{GFX_OP_LL_BIND_TEXTURE, "bind_texture", "bind_texture"},
-	{GFX_OP_LL_DRAW, "draw", "draw"},
-	{GFX_OP_LL_DRAW_INDEXED, "draw_indexed", "draw_indexed"},
-	{GFX_OP_HL_PASS_DEFINE, "pass_define", "pass_define"},
-	{GFX_OP_HL_DRAW_PACKET, "draw_packet", "draw_packet"},
-	{GFX_OP_HL_FRAME_SUBMIT_ALL, "frame_submit_all", "header_only"}};
+static const struct { uint16_t opcode; const char *name; const char *type; } c[] = {
+	{GFX_OP_LL_NOP, "NOP", "header_only"},
+	{GFX_OP_LL_WINDOW_CREATE, "WINDOW_CREATE", "window_create"},
+	{GFX_OP_LL_WINDOW_RESIZE, "WINDOW_RESIZE", "window_resize"},
+	{GFX_OP_LL_WINDOW_DESTROY, "WINDOW_DESTROY", "window_destroy"},
+	{GFX_OP_LL_FRAME_BEGIN, "FRAME_BEGIN", "frame"},
+	{GFX_OP_LL_FRAME_END, "FRAME_END", "frame"},
+	{GFX_OP_LL_DATA, "DATA", NULL},
+	{GFX_OP_LL_BUFFER_CREATE, "BUFFER_CREATE", "buffer_create"},
+	{GFX_OP_LL_BUFFER_UPLOAD, "BUFFER_UPLOAD", "buffer_upload"},
+	{GFX_OP_LL_BUFFER_DESTROY, "BUFFER_DESTROY", "buffer_destroy"},
+	{GFX_OP_LL_TEXTURE_CREATE, "TEXTURE_CREATE", "texture_create"},
+	{GFX_OP_LL_TEXTURE_UPLOAD, "TEXTURE_UPLOAD", "texture_upload"},
+	{GFX_OP_LL_TEXTURE_DESTROY, "TEXTURE_DESTROY", "texture_destroy"},
+	{GFX_OP_LL_SHADER_CREATE, "SHADER_CREATE", "shader_create"},
+	{GFX_OP_LL_SHADER_DESTROY, "SHADER_DESTROY", "shader_destroy"},
+	{GFX_OP_LL_PIPELINE_CREATE, "PIPELINE_CREATE", "pipeline_create"},
+	{GFX_OP_LL_PIPELINE_DESTROY, "PIPELINE_DESTROY", "pipeline_destroy"},
+	{GFX_OP_LL_PASS_BEGIN, "PASS_BEGIN", "pass_begin"},
+	{GFX_OP_LL_PASS_END, "PASS_END", "header_only"},
+	{GFX_OP_LL_SET_VIEWPORT, "SET_VIEWPORT", "set_viewport"},
+	{GFX_OP_LL_SET_SCISSOR, "SET_SCISSOR", "set_scissor"},
+	{GFX_OP_LL_BIND_PIPELINE, "BIND_PIPELINE", "bind_pipeline"},
+	{GFX_OP_LL_BIND_VBUFFER, "BIND_VBUFFER", "bind_vbuffer"},
+	{GFX_OP_LL_BIND_IBUFFER, "BIND_IBUFFER", "bind_ibuffer"},
+	{GFX_OP_LL_BIND_UNIFORM, "BIND_UNIFORM", "bind_uniform"},
+	{GFX_OP_LL_BIND_TEXTURE, "BIND_TEXTURE", "bind_texture"},
+	{GFX_OP_LL_DRAW, "DRAW", "draw"},
+	{GFX_OP_LL_DRAW_INDEXED, "DRAW_INDEXED", "draw_indexed"},
+	{GFX_OP_HL_PASS_DEFINE, "PASS_DEFINE", "pass_define"},
+	{GFX_OP_HL_DRAW_PACKET, "DRAW_PACKET", "draw_packet"},
+	{GFX_OP_HL_FRAME_SUBMIT_ALL, "FRAME_SUBMIT_ALL", "header_only"}};
 
 gfx_result_t gfx_meta_register_builtin(gfx_meta_registry_t *reg)
 {
@@ -204,8 +204,8 @@ gfx_result_t gfx_meta_register_builtin(gfx_meta_registry_t *reg)
 	for (uint32_t i = 0; i < COUNT(structs); i++)
 		if ((result = gfx_meta_register_struct(reg, &structs[i])) != GFX_OK)
 			return result;
-	for (uint32_t i = 0; i < COUNT(ops); i++)
-		if ((result = gfx_meta_register_op(reg, ops[i].opcode, ops[i].name, ops[i].type)) != GFX_OK)
+	for (uint32_t i = 0; i < COUNT(c); i++)
+		if ((result = gfx_meta_register_op(reg, c[i].opcode, c[i].name, c[i].type)) != GFX_OK)
 			return result;
 	return GFX_OK;
 }

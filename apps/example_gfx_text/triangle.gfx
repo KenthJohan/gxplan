@@ -1,8 +1,8 @@
 # Triangle with out-of-order data: the pipeline references vertex attrs inline.
-window_create window_id=$w swapchain_tex_id=$t width=64 height=64 title_data_id="gfx text"
-shader_create shader_id=$vs stage=vertex   format=spirv code_data_id=hex("03 02 23 07") entrypoint_data_id="main"
-shader_create shader_id=$fs stage=fragment format=spirv code_data_id=hex("03 02 23 07") entrypoint_data_id="main"
-pipeline_create pipeline_id=$p vs_id=$vs fs_id=$fs target_window_id=$w vertex_stride=8 attr_count=1 attrs_data_id=[{location=0 format=float2 offset=0}]
-pass_define pass_id=$pass window_id=$w color_target=$t clear_rgba=[0 0 0 1]
-draw_packet pass_id=$pass pipeline_id=$p vertex_count=3 vertex_stride=8 vertex_data_id=hex("00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 00")
-frame_submit_all
+WINDOW_CREATE window_id=$w swapchain_tex_id=$t width=64 height=64 title_data_id="gfx text"
+SHADER_CREATE shader_id=$vs stage=vertex   format=spirv code_data_id=hex("03 02 23 07") entrypoint_data_id="main"
+SHADER_CREATE shader_id=$fs stage=fragment format=spirv code_data_id=hex("03 02 23 07") entrypoint_data_id="main"
+PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$fs target_window_id=$w vertex_stride=8 attr_count=1 attrs_data_id=[{location=0 format=float2 offset=0}]
+PASS_DEFINE pass_id=$pass window_id=$w color_target=$t clear_rgba=[0 0 0 1]
+DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_count=3 vertex_stride=8 vertex_data_id=hex("00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 00")
+FRAME_SUBMIT_ALL

@@ -169,21 +169,21 @@ void GfxMeta_test_parse_errors(void)
 	gfx_meta_error_t err;
 	struct { const char *text; uint32_t line; } bad[] = {
 		{"bogus x=1\n", 1},
-		{"\n\nframe_begin windw_id=1\n", 3},
-		{"frame_begin window_id=1 window_id=2\n", 1},
-		{"frame_begin window_id=x\n", 1},
-		{"window_create present_mode=sometimes\n", 1},
-		{"window_create width=70000\n", 1},
-		{"set_viewport x=1.5.2\n", 1},
-		{"pass_define clear_rgba=[0 1 2]\n", 1},
-		{"pass_define clear_rgba=[0 1 2 3 4]\n", 1},
-		{"pass_define clear_rgba=[0 1 2 3\n", 2},
-		{"frame_begin window_id=1 junk\n", 1},
-		{"data $x 3\n", 1},
-		{"data 0 \"a\"\n", 1},
-		{"data $x nothing [ ]\n", 1},
-		{"data $x hex(\"abc\")\n", 1},
-		{"frame_begin window_id=1\nframe_end window_id=\"s\"\n", 2},
+		{"\n\nFRAME_BEGIN windw_id=1\n", 3},
+		{"FRAME_BEGIN window_id=1 window_id=2\n", 1},
+		{"FRAME_BEGIN window_id=x\n", 1},
+		{"WINDOW_CREATE present_mode=sometimes\n", 1},
+		{"WINDOW_CREATE width=70000\n", 1},
+		{"SET_VIEWPORT x=1.5.2\n", 1},
+		{"PASS_DEFINE clear_rgba=[0 1 2]\n", 1},
+		{"PASS_DEFINE clear_rgba=[0 1 2 3 4]\n", 1},
+		{"PASS_DEFINE clear_rgba=[0 1 2 3\n", 2},
+		{"FRAME_BEGIN window_id=1 junk\n", 1},
+		{"DATA $x 3\n", 1},
+		{"DATA 0 \"a\"\n", 1},
+		{"DATA $x nothing [ ]\n", 1},
+		{"DATA $x hex(\"abc\")\n", 1},
+		{"FRAME_BEGIN window_id=1\nFRAME_END window_id=\"s\"\n", 2},
 	};
 	for (uint32_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
 		gfx_result_t r = parse_text(&reg, bad[i].text, &out, &err, NULL, NULL);
@@ -200,43 +200,43 @@ void GfxMeta_test_parse_errors(void)
 	static uint64_t scratch[64];
 	gfx_meta_symbol_t symbols[1];
 	gfx_meta_parse_storage_t st = {.scratch = scratch, .scratch_bytes = sizeof(scratch), .symbols = symbols, .symbol_capacity = 1};
-	test_assert(gfx_meta_parse(&reg, "frame_begin window_id=1\n", &small, &st, &err) == GFX_ERROR_CAPACITY_EXCEEDED);
+	test_assert(gfx_meta_parse(&reg, "FRAME_BEGIN window_id=1\n", &small, &st, &err) == GFX_ERROR_CAPACITY_EXCEEDED);
 	out.offset = 0;
-	test_assert(gfx_meta_parse(&reg, "frame_begin window_id=$a\nframe_end window_id=$b\n", &out, &st, &err) == GFX_ERROR_CAPACITY_EXCEEDED);
+	test_assert(gfx_meta_parse(&reg, "FRAME_BEGIN window_id=$a\nFRAME_END window_id=$b\n", &out, &st, &err) == GFX_ERROR_CAPACITY_EXCEEDED);
 	test_assert(gfx_meta_parse(&reg, "x", &out, NULL, NULL) == GFX_ERROR_INVALID_ARGUMENT);
 }
 
 static const char *all_ops_text =
-	"nop\n"
-	"window_create window_id=$w swapchain_tex_id=$target width=640 height=480 present_mode=vsync window_flags=resizable|high_dpi title_data_id=\"Title \\\"q\\\"\"\n"
-	"window_resize window_id=$w width=800 height=600\n"
-	"frame_begin window_id=$w\n"
-	"frame_end window_id=$w\n"
-	"buffer_create buffer_id=$b size_bytes=64 usage_flags=vertex|dynamic\n"
-	"buffer_upload buffer_id=$b dst_offset=16 data_id=hex(\"00 01 02 ff\")\n"
-	"texture_create tex_id=$t width=4 height=4 format=rgba8_srgb usage_flags=sampled|render_target\n"
-	"texture_upload tex_id=$t x=1 y=2 width=3 height=4 data_id=hex(\"0a\")\n"
-	"shader_create shader_id=$vs stage=vertex format=spirv code_data_id=hex(\"03 02 23 07\") entrypoint_data_id=\"main\" sampler_count=1 storage_texture_count=2 storage_buffer_count=3 uniform_buffer_count=4\n"
-	"pipeline_create pipeline_id=$p vs_id=$vs fs_id=$vs target_window_id=$w vertex_stride=20 attr_count=2 topology=triangle_strip cull_mode=back depth_test=lequal blend_mode=additive attrs_data_id=[{location=0 format=float2 offset=0} {location=1 format=float3 offset=8}]\n"
-	"pass_begin color_tex_id=$target depth_tex_id=$t clear_flags=color|depth clear_rgba=[0.25 0.5 0.75 1] clear_depth=1\n"
-	"set_viewport x=0 y=0 width=640 height=480 min_depth=0 max_depth=1\n"
-	"set_scissor x=-1 y=-2 width=3 height=4\n"
-	"bind_pipeline pipeline_id=$p\n"
-	"bind_vbuffer slot=1 buffer_id=$b offset_bytes=8 expected_stride=20\n"
-	"bind_ibuffer buffer_id=$b offset_bytes=4 index_type=u32\n"
-	"bind_uniform stage=fragment slot=2 data_id=hex(\"00 00 80 3f\")\n"
-	"bind_texture slot=3 sampler_flags=linear|repeat tex_id=$t\n"
-	"draw vertex_count=3 first_vertex=1\n"
-	"draw_indexed index_count=6 first_index=2 vertex_offset=-4\n"
-	"pass_end\n"
-	"texture_destroy tex_id=$t\n"
-	"buffer_destroy buffer_id=$b\n"
-	"shader_destroy shader_id=$vs\n"
-	"pipeline_destroy pipeline_id=$p\n"
-	"window_destroy window_id=$w\n"
-	"pass_define pass_id=$pass window_id=$w pass_order=2 color_target=$target clear_rgba=[0 0 0 1]\n"
-	"draw_packet pass_id=$pass pipeline_id=$p vertex_buffer_id=$b first_vertex=1 vertex_count=3 vertex_data_id=hex(\"01 02\") vertex_stride=8 layer=transparent depth=0.5\n"
-	"frame_submit_all\n";
+	"NOP\n"
+	"WINDOW_CREATE window_id=$w swapchain_tex_id=$target width=640 height=480 present_mode=vsync window_flags=resizable|high_dpi title_data_id=\"Title \\\"q\\\"\"\n"
+	"WINDOW_RESIZE window_id=$w width=800 height=600\n"
+	"FRAME_BEGIN window_id=$w\n"
+	"FRAME_END window_id=$w\n"
+	"BUFFER_CREATE buffer_id=$b size_bytes=64 usage_flags=vertex|dynamic\n"
+	"BUFFER_UPLOAD buffer_id=$b dst_offset=16 data_id=hex(\"00 01 02 ff\")\n"
+	"TEXTURE_CREATE tex_id=$t width=4 height=4 format=rgba8_srgb usage_flags=sampled|render_target\n"
+	"TEXTURE_UPLOAD tex_id=$t x=1 y=2 width=3 height=4 data_id=hex(\"0a\")\n"
+	"SHADER_CREATE shader_id=$vs stage=vertex format=spirv code_data_id=hex(\"03 02 23 07\") entrypoint_data_id=\"main\" sampler_count=1 storage_texture_count=2 storage_buffer_count=3 uniform_buffer_count=4\n"
+	"PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$vs target_window_id=$w vertex_stride=20 attr_count=2 topology=triangle_strip cull_mode=back depth_test=lequal blend_mode=additive attrs_data_id=[{location=0 format=float2 offset=0} {location=1 format=float3 offset=8}]\n"
+	"PASS_BEGIN color_tex_id=$target depth_tex_id=$t clear_flags=color|depth clear_rgba=[0.25 0.5 0.75 1] clear_depth=1\n"
+	"SET_VIEWPORT x=0 y=0 width=640 height=480 min_depth=0 max_depth=1\n"
+	"SET_SCISSOR x=-1 y=-2 width=3 height=4\n"
+	"BIND_PIPELINE pipeline_id=$p\n"
+	"BIND_VBUFFER slot=1 buffer_id=$b offset_bytes=8 expected_stride=20\n"
+	"BIND_IBUFFER buffer_id=$b offset_bytes=4 index_type=u32\n"
+	"BIND_UNIFORM stage=fragment slot=2 data_id=hex(\"00 00 80 3f\")\n"
+	"BIND_TEXTURE slot=3 sampler_flags=linear|repeat tex_id=$t\n"
+	"DRAW vertex_count=3 first_vertex=1\n"
+	"DRAW_INDEXED index_count=6 first_index=2 vertex_offset=-4\n"
+	"PASS_END\n"
+	"TEXTURE_DESTROY tex_id=$t\n"
+	"BUFFER_DESTROY buffer_id=$b\n"
+	"SHADER_DESTROY shader_id=$vs\n"
+	"PIPELINE_DESTROY pipeline_id=$p\n"
+	"WINDOW_DESTROY window_id=$w\n"
+	"PASS_DEFINE pass_id=$pass window_id=$w pass_order=2 color_target=$target clear_rgba=[0 0 0 1]\n"
+	"DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_buffer_id=$b first_vertex=1 vertex_count=3 vertex_data_id=hex(\"01 02\") vertex_stride=8 layer=transparent depth=0.5\n"
+	"FRAME_SUBMIT_ALL\n";
 
 void GfxMeta_test_round_trip(void)
 {
@@ -266,7 +266,7 @@ void GfxMeta_test_round_trip(void)
 	}
 	test_assert(strstr(text, "window_flags=resizable|high_dpi") != NULL);
 	test_assert(strstr(text, "sampler_flags=linear|repeat") != NULL);
-	test_assert(strstr(text, "set_scissor x=-1 y=-2") != NULL);
+	test_assert(strstr(text, "SET_SCISSOR x=-1 y=-2") != NULL);
 	test_assert(strstr(text, "vertex_stride=20") != NULL);
 
 	/* The records the parser wrote validate as ordinary streams. */
@@ -294,14 +294,14 @@ void GfxMeta_test_data_and_symbols(void)
 	gfx_meta_error_t err;
 	const char *text =
 		"# draws may name data that is defined later\n"
-		"draw_packet pass_id=$p pipeline_id=$pl vertex_count=3 vertex_data_id=$tri vertex_stride=20\n"
+		"DRAW_PACKET pass_id=$p pipeline_id=$pl vertex_count=3 vertex_data_id=$tri vertex_stride=20\n"
 		"\n"
-		"data $tri vertex [\n"
+		"DATA $tri vertex [\n"
 		"    {pos={x=0 y=1} color=[1 0 0]}\n"
 		"    {pos={x=2 y=3} color=[0 1 0]}\n"
 		"]\n"
-		"pass_define pass_id=$p window_id=$w color_target=$t\n"
-		"draw_packet pass_id=$p pipeline_id=$pl vertex_count=1 vertex_data_id=$tri vertex_stride=20\n";
+		"PASS_DEFINE pass_id=$p window_id=$w color_target=$t\n"
+		"DRAW_PACKET pass_id=$p pipeline_id=$pl vertex_count=1 vertex_data_id=$tri vertex_stride=20\n";
 	test_assert(parse_text(&reg, text, &out, &err, lines, &line_count) == GFX_OK);
 
 	/* Symbols are per namespace and numbered by first use: $p is pass 1, window 1 is $w. */
@@ -337,12 +337,12 @@ void GfxMeta_test_data_and_symbols(void)
 	/* Typed data prints with its element type and round-trips. */
 	static char printed[4096];
 	test_assert(gfx_meta_print(&reg, bytes, out.offset, 0, printed, sizeof(printed), NULL) == GFX_OK);
-	test_assert(strstr(printed, "data 1 hex(") != NULL); /* vertex_data_id has no element type */
+	test_assert(strstr(printed, "DATA 1 hex(") != NULL); /* vertex_data_id has no element type */
 	uint8_t pipeline_bytes[512];
 	gfx_bytebuf_t p = {pipeline_bytes, 0, sizeof(pipeline_bytes)};
-	test_assert(parse_text(&reg, "pipeline_create pipeline_id=1 attrs_data_id=[{location=3 format=float4 offset=12}]\n", &p, &err, NULL, NULL) == GFX_OK);
+	test_assert(parse_text(&reg, "PIPELINE_CREATE pipeline_id=1 attrs_data_id=[{location=3 format=float4 offset=12}]\n", &p, &err, NULL, NULL) == GFX_OK);
 	test_assert(gfx_meta_print(&reg, pipeline_bytes, p.offset, 0, printed, sizeof(printed), NULL) == GFX_OK);
-	test_assert(strstr(printed, "data 1 vertex_attr [\n    {location=3 format=float4 offset=12}\n]") != NULL);
+	test_assert(strstr(printed, "DATA 1 vertex_attr [\n    {location=3 format=float4 offset=12}\n]") != NULL);
 	test_assert(strstr(printed, "attrs_data_id=1") != NULL);
 	uint8_t again_bytes[512];
 	gfx_bytebuf_t again = {again_bytes, 0, sizeof(again_bytes)};
@@ -364,13 +364,13 @@ void GfxMeta_test_print_compiled(void)
 	test_assert(gfx_meta_register_builtin(&reg) == GFX_OK);
 
 	const char *text =
-		"window_create window_id=$w swapchain_tex_id=$t width=64 height=64 title_data_id=\"w\"\n"
-		"shader_create shader_id=$vs stage=vertex format=spirv code_data_id=hex(\"03 02 23 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\") entrypoint_data_id=\"main\"\n"
-		"shader_create shader_id=$fs stage=fragment format=spirv code_data_id=hex(\"03 02 23 07\") entrypoint_data_id=\"main\"\n"
-		"pipeline_create pipeline_id=$p vs_id=$vs fs_id=$fs target_window_id=$w vertex_stride=8 attr_count=1 attrs_data_id=[{location=0 format=float2 offset=0}]\n"
-		"pass_define pass_id=$pass window_id=$w color_target=$t clear_rgba=[0 0 0 1]\n"
-		"draw_packet pass_id=$pass pipeline_id=$p vertex_count=3 vertex_data_id=hex(\"00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 00\") vertex_stride=8\n"
-		"frame_submit_all\n";
+		"WINDOW_CREATE window_id=$w swapchain_tex_id=$t width=64 height=64 title_data_id=\"w\"\n"
+		"SHADER_CREATE shader_id=$vs stage=vertex format=spirv code_data_id=hex(\"03 02 23 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\") entrypoint_data_id=\"main\"\n"
+		"SHADER_CREATE shader_id=$fs stage=fragment format=spirv code_data_id=hex(\"03 02 23 07\") entrypoint_data_id=\"main\"\n"
+		"PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$fs target_window_id=$w vertex_stride=8 attr_count=1 attrs_data_id=[{location=0 format=float2 offset=0}]\n"
+		"PASS_DEFINE pass_id=$pass window_id=$w color_target=$t clear_rgba=[0 0 0 1]\n"
+		"DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_count=3 vertex_data_id=hex(\"00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 00\") vertex_stride=8\n"
+		"FRAME_SUBMIT_ALL\n";
 	uint8_t in_bytes[4096], out_bytes[4096];
 	gfx_bytebuf_t in = {in_bytes, 0, sizeof(in_bytes)}, out = {out_bytes, 0, sizeof(out_bytes)};
 	gfx_meta_error_t err;
@@ -389,11 +389,11 @@ void GfxMeta_test_print_compiled(void)
 	static char printed[8192];
 	uint32_t n;
 	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_ABBREVIATE, printed, sizeof(printed), &n) == GFX_OK);
-	test_assert(strstr(printed, "# from draw_packet @") != NULL);
-	test_assert(strstr(printed, "# from pass_define @") != NULL);
-	test_assert(strstr(printed, "frame_begin window_id=1") != NULL);
-	test_assert(strstr(printed, "pass_begin ") != NULL && strstr(printed, "draw vertex_count=3") != NULL);
-	test_assert(strstr(printed, "frame_end window_id=1") != NULL);
+	test_assert(strstr(printed, "# from DRAW_PACKET @") != NULL);
+	test_assert(strstr(printed, "# from PASS_DEFINE @") != NULL);
+	test_assert(strstr(printed, "FRAME_BEGIN window_id=1") != NULL);
+	test_assert(strstr(printed, "PASS_BEGIN ") != NULL && strstr(printed, "DRAW vertex_count=3") != NULL);
+	test_assert(strstr(printed, "FRAME_END window_id=1") != NULL);
 	test_assert(strstr(printed, "...(20 bytes)") != NULL);
 	test_assert(strstr(printed, "vertex_attr [") != NULL);
 	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_ABBREVIATE, printed, 16, &n) == GFX_ERROR_CAPACITY_EXCEEDED);

@@ -802,7 +802,8 @@ static void print_bytes(printer_t *pr, const uint8_t *p, uint32_t n)
 	}
 }
 
-static void print_data_record(printer_t *pr, const gfx_cmd_view_t *cmd, const void *stream, uint32_t stream_size)
+static void print_data_record(printer_t *pr, const gfx_meta_op_t *op, const gfx_cmd_view_t *cmd,
+                              const void *stream, uint32_t stream_size)
 {
 	cmd_data_t d;
 	if (cmd->header.byte_size < sizeof(d)) {
@@ -816,7 +817,7 @@ static void print_data_record(printer_t *pr, const gfx_cmd_view_t *cmd, const vo
 		return;
 	}
 	int32_t elem = find_data_elem(pr->reg, stream, stream_size, d.id);
-	sb_printf(&pr->sb, "data %u ", d.id);
+	sb_printf(&pr->sb, "%s %u ", op->name, d.id);
 	if (elem >= 0 && pr->reg->types[elem].size && d.size % pr->reg->types[elem].size == 0) {
 		const gfx_meta_type_t *t = &pr->reg->types[elem];
 		sb_printf(&pr->sb, "%s [", t->name);
@@ -836,7 +837,7 @@ static void print_record(printer_t *pr, const gfx_cmd_view_t *cmd, const void *s
 	if (!op) {
 		sb_printf(&pr->sb, "# unknown opcode %u (%u bytes)", cmd->header.opcode, cmd->header.byte_size);
 	} else if (op->type < 0) {
-		print_data_record(pr, cmd, stream, stream_size);
+		print_data_record(pr, op, cmd, stream, stream_size);
 	} else {
 		const gfx_meta_type_t *t = &pr->reg->types[op->type];
 		if (cmd->header.byte_size < t->size) {
