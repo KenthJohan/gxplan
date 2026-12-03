@@ -613,6 +613,7 @@ typedef struct {
 	const gfx_meta_registry_t *reg;
 	sb_t                       sb;
 	uint32_t                   flags;
+	uint32_t                   opname_width;
 	uint32_t                   want_id; ///< Collect mode: data ID whose element type is wanted.
 	int32_t                    found;
 	bool                       collect;
@@ -632,6 +633,25 @@ static void sb_put(sb_t *sb, const char *s, uint32_t n)
 static void sb_puts(sb_t *sb, const char *s)
 {
 	sb_put(sb, s, (uint32_t)strlen(s));
+}
+
+static uint32_t max_opname_width(const gfx_meta_registry_t *reg)
+{
+	uint32_t width = 0;
+	for (uint32_t i = 0; i < reg->op_count; i++) {
+		uint32_t name_width = (uint32_t)strlen(reg->ops[i].name);
+		if (name_width > width)
+			width = name_width;
+	}
+	return width;
+}
+
+static void print_opname(printer_t *pr, const char *name)
+{
+	uint32_t name_width = (uint32_t)strlen(name);
+	sb_puts(&pr->sb, name);
+	for (uint32_t i = name_width; i < pr->opname_width; i++)
+		sb_puts(&pr->sb, " ");
 }
 
 static void sb_printf(sb_t *sb, const char *fmt, ...)
@@ -654,6 +674,18 @@ static uint64_t read_uint(const uint8_t *p, uint32_t size)
 	if (size == 2) { memcpy(&b16, p, 2); return b16; }
 	memcpy(&b32, p, 4);
 	return b32;
+}
+
+static void print_value_begin(printer_t *pr)
+{
+	if (pr->flags & GFX_META_PRINT_COLOR)
+		sb_puts(&pr->sb, "\x1b[36m");
+}
+
+static void print_value_end(printer_t *pr)
+{
+	if (pr->flags & GFX_META_PRINT_COLOR)
+		sb_puts(&pr->sb, "\x1b[0m");
 }
 
 static void print_enum(sb_t *sb, const gfx_meta_enum_t *en, uint32_t value)
@@ -717,27 +749,37 @@ static void print_body(printer_t *pr, const gfx_meta_pop_t *op, const uint8_t *b
 		break;
 	case GFX_META_POP_INT: {
 		uint64_t v = read_uint(base + op->off, op->size);
+		print_value_begin(pr);
 		if (op->is_signed)
 			sb_printf(sb, "%d", (int32_t)v);
 		else
 			sb_printf(sb, "%llu", (unsigned long long)v);
+		print_value_end(pr);
 		break; }
 	case GFX_META_POP_F32: {
 		float f;
 		memcpy(&f, base + op->off, sizeof(f));
+		print_value_begin(pr);
 		sb_printf(sb, "%.9g", (double)f);
+		print_value_end(pr);
 		break; }
 	case GFX_META_POP_ENUM:
+		print_value_begin(pr);
 		print_enum(sb, op->ref, (uint32_t)read_uint(base + op->off, op->size));
+		print_value_end(pr);
 		break;
 	case GFX_META_POP_HANDLE:
+		print_value_begin(pr);
 		sb_printf(sb, "%u", (uint32_t)read_uint(base + op->off, 4));
+		print_value_end(pr);
 		break;
 	case GFX_META_POP_DATA: {
 		uint32_t id = (uint32_t)read_uint(base + op->off, 4);
 		if (pr->collect && id == pr->want_id && op->a && pr->found < 0)
 			pr->found = (int32_t)op->a - 1;
+		print_value_begin(pr);
 		sb_printf(sb, "%u", id);
+		print_value_end(pr);
 		break; }
 	}
 }
@@ -817,17 +859,27 @@ static void print_data_record(printer_t *pr, const gfx_meta_op_t *op, const gfx_
 		return;
 	}
 	int32_t elem = find_data_elem(pr->reg, stream, stream_size, d.id);
-	sb_printf(&pr->sb, "%s %u ", op->name, d.id);
+	print_opname(pr, op->name);
+	sb_puts(&pr->sb, " ");
+	print_value_begin(pr);
+	sb_printf(&pr->sb, "%u", d.id);
+	print_value_end(pr);
+	sb_puts(&pr->sb, " ");
 	if (elem >= 0 && pr->reg->types[elem].size && d.size % pr->reg->types[elem].size == 0) {
 		const gfx_meta_type_t *t = &pr->reg->types[elem];
 		sb_printf(&pr->sb, "%s [", t->name);
 		for (uint32_t off = 0; off < d.size; off += t->size) {
-			sb_puts(&pr->sb, "\n    ");
+			if (pr->flags & GFX_META_PRINT_NESTED_NEWLINES)
+				sb_puts(&pr->sb, "\n    ");
+			else if (off)
+				sb_puts(&pr->sb, " ");
 			print_struct(pr, &pr->reg->program[t->prog_start], payload + off, true);
 		}
-		sb_puts(&pr->sb, d.size ? "\n]" : "]");
+		sb_puts(&pr->sb, d.size && (pr->flags & GFX_META_PRINT_NESTED_NEWLINES) ? "\n]" : "]");
 	} else {
+		print_value_begin(pr);
 		print_bytes(pr, payload, d.size);
+		print_value_end(pr);
 	}
 }
 
@@ -843,9 +895,11 @@ static void print_record(printer_t *pr, const gfx_cmd_view_t *cmd, const void *s
 	} else {
 		const gfx_meta_type_t *t = &pr->reg->types[op->type];
 		if (cmd->header.byte_size < t->size) {
-			sb_printf(&pr->sb, "# %s record is too small (%u bytes)", op->name, cmd->header.byte_size);
+			sb_puts(&pr->sb, "# ");
+			print_opname(pr, op->name);
+			sb_printf(&pr->sb, " record is too small (%u bytes)", cmd->header.byte_size);
 		} else {
-			sb_puts(&pr->sb, op->name);
+			print_opname(pr, op->name);
 			print_struct(pr, &pr->reg->program[t->prog_start], cmd->bytes, false);
 		}
 	}
@@ -868,7 +922,8 @@ gfx_result_t gfx_meta_print(const gfx_meta_registry_t *reg, const void *stream, 
 {
 	if (!reg || (size && !stream) || (capacity && !out))
 		return GFX_ERROR_INVALID_ARGUMENT;
-	printer_t pr = {.reg = reg, .sb = {out, capacity, 0, true}, .flags = flags, .found = -1};
+	printer_t pr = {.reg = reg, .sb = {out, capacity, 0, true}, .flags = flags,
+	                .opname_width = (flags & GFX_META_PRINT_PAD_OPNAMES) ? max_opname_width(reg) : 0, .found = -1};
 	gfx_cmd_iter_t it = gfx_cmd_iter(stream, size);
 	gfx_cmd_view_t cmd;
 	while (gfx_cmd_next(&it, &cmd))
@@ -880,7 +935,8 @@ gfx_result_t gfx_meta_print_compiled(const gfx_meta_registry_t *reg, const gfx_c
 {
 	if (!reg || !compiled || (compiled->size && !compiled->bytes) || (capacity && !out) || (compiled->map_count && !compiled->map))
 		return GFX_ERROR_INVALID_ARGUMENT;
-	printer_t pr = {.reg = reg, .sb = {out, capacity, 0, true}, .flags = flags, .found = -1};
+	printer_t pr = {.reg = reg, .sb = {out, capacity, 0, true}, .flags = flags,
+	                .opname_width = (flags & GFX_META_PRINT_PAD_OPNAMES) ? max_opname_width(reg) : 0, .found = -1};
 	gfx_cmd_iter_t it = gfx_cmd_iter(compiled->bytes, compiled->size);
 	gfx_cmd_view_t cmd;
 	while (gfx_cmd_next(&it, &cmd)) {

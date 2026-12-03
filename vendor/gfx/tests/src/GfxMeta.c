@@ -118,6 +118,11 @@ void GfxMeta_test_nested_structs(void)
 	test_assert(!strcmp(printed,
 		"demo id=7 corners=[{pos={x=1 y=-2.5} color=[0 0.5 1]} {pos={x=7 y=6} color=[3 4 5]}]\n"));
 	test_assert(n == strlen(printed));
+	test_assert(gfx_meta_print(&reg, bytes, out.offset, GFX_META_PRINT_COLOR, printed, sizeof(printed), &n) == GFX_OK);
+	test_assert(!strcmp(printed,
+		"demo id=\x1b[36m7\x1b[0m corners=[{pos={x=\x1b[36m1\x1b[0m y=\x1b[36m-2.5\x1b[0m} color=[\x1b[36m0\x1b[0m \x1b[36m0.5\x1b[0m \x1b[36m1\x1b[0m]} "
+		"{pos={x=\x1b[36m7\x1b[0m y=\x1b[36m6\x1b[0m} color=[\x1b[36m3\x1b[0m \x1b[36m4\x1b[0m \x1b[36m5\x1b[0m]}]\n"));
+	test_assert(n == strlen(printed));
 	test_assert(gfx_meta_print(&reg, bytes, out.offset, GFX_META_PRINT_COMMENTS, printed, sizeof(printed), NULL) == GFX_OK);
 	test_assert(!strcmp(printed,
 		"# record @0\n"
@@ -361,7 +366,8 @@ void GfxMeta_test_data_and_symbols(void)
 	uint8_t pipeline_bytes[512];
 	gfx_bytebuf_t p = {pipeline_bytes, 0, sizeof(pipeline_bytes)};
 	test_assert(parse_text(&reg, "PIPELINE_CREATE pipeline_id=1 attrs_data_id=[{location=3 format=FLOAT4 offset=12}]\n", &p, &err, NULL, NULL) == GFX_OK);
-	test_assert(gfx_meta_print(&reg, pipeline_bytes, p.offset, 0, printed, sizeof(printed), NULL) == GFX_OK);
+	test_assert(gfx_meta_print(&reg, pipeline_bytes, p.offset, GFX_META_PRINT_NESTED_NEWLINES,
+	                           printed, sizeof(printed), NULL) == GFX_OK);
 	test_assert(strstr(printed, "DATA 1 vertex_attr [\n    {location=3 format=FLOAT4 offset=12}\n]") != NULL);
 	test_assert(strstr(printed, "attrs_data_id=1") != NULL);
 	uint8_t again_bytes[512];
@@ -416,6 +422,51 @@ void GfxMeta_test_print_compiled(void)
 	test_assert(strstr(printed, "FRAME_END window_id=1") != NULL);
 	test_assert(strstr(printed, "...(20 bytes)") != NULL);
 	test_assert(strstr(printed, "vertex_attr [") != NULL);
+	test_assert(gfx_meta_print(&reg, in.buf, in.offset, GFX_META_PRINT_PAD_OPNAMES, printed, sizeof(printed), &n) == GFX_OK);
+	char *window_create = strstr(printed, "WINDOW_CREATE");
+	char *shader_create = strstr(printed, "SHADER_CREATE");
+	char *data_record = strstr(printed, "\nDATA");
+	if (data_record)
+		data_record++;
+	test_assert(window_create && shader_create && data_record);
+	char *window_field = strstr(window_create, "window_id=");
+	char *shader_field = strstr(shader_create, "shader_id=");
+	char *data_value = data_record + strlen("DATA");
+	while (*data_value == ' ')
+		data_value++;
+	test_assert(window_field && shader_field);
+	test_assert(window_field - window_create == shader_field - shader_create);
+	test_assert(window_field - window_create == data_value - data_record);
+	char *vertex_attrs = strstr(printed, "vertex_attr [");
+	test_assert(vertex_attrs != NULL);
+	char *vertex_attrs_end = strchr(vertex_attrs, ']');
+	test_assert(vertex_attrs_end != NULL);
+	test_assert(memchr(vertex_attrs, '\n', (size_t)(vertex_attrs_end - vertex_attrs)) == NULL);
+	test_assert(gfx_meta_print(&reg, in.buf, in.offset, GFX_META_PRINT_NESTED_NEWLINES,
+	                           printed, sizeof(printed), &n) == GFX_OK);
+	vertex_attrs = strstr(printed, "vertex_attr [");
+	test_assert(vertex_attrs && strstr(vertex_attrs, "vertex_attr [\n    {location=0 format=FLOAT2 offset=0}\n]"));
+	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_ABBREVIATE | GFX_META_PRINT_PAD_OPNAMES,
+	                                    printed, sizeof(printed), &n) == GFX_OK);
+	char *frame_begin = strstr(printed, "FRAME_BEGIN");
+	char *pass_begin = strstr(printed, "PASS_BEGIN");
+	char *draw = strstr(printed, "\nDRAW");
+	if (draw)
+		draw++;
+	data_record = strstr(printed, "\nDATA");
+	if (data_record)
+		data_record++;
+	test_assert(frame_begin && pass_begin && draw && data_record);
+	char *frame_field = strstr(frame_begin, "window_id=");
+	char *pass_field = strstr(pass_begin, "color_tex_id=");
+	char *draw_field = strstr(draw, "vertex_count=");
+	data_value = data_record + strlen("DATA");
+	while (*data_value == ' ')
+		data_value++;
+	test_assert(frame_field && pass_field && draw_field);
+	test_assert(frame_field - frame_begin == pass_field - pass_begin);
+	test_assert(frame_field - frame_begin == draw_field - draw);
+	test_assert(frame_field - frame_begin == data_value - data_record);
 	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_ABBREVIATE | GFX_META_PRINT_COMMENTS, printed, sizeof(printed), NULL) == GFX_OK);
 	test_assert(strstr(printed, "# from DRAW_PACKET @") != NULL);
 	test_assert(strstr(printed, "# from PASS_DEFINE @") != NULL);

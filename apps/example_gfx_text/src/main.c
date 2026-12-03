@@ -70,10 +70,10 @@ int main(int argc, char **argv)
 	}
 
 	printf("=== Tier 1 (parsed from %s) ===\n", path);
-	gfx_meta_print(&reg, in.buf, in.offset, GFX_META_PRINT_FULL, printed, sizeof printed, NULL);
+	gfx_meta_print(&reg, in.buf, in.offset, GFX_META_PRINT_FULL|GFX_META_PRINT_COLOR|GFX_META_PRINT_PAD_OPNAMES, printed, sizeof printed, NULL);
 	fputs(printed, stdout);
 	printf("\n=== Tier 2 (compiled) ===\n");
-	gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_FULL, printed, sizeof printed, NULL);
+	gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_FULL|GFX_META_PRINT_COLOR|GFX_META_PRINT_PAD_OPNAMES, printed, sizeof printed, NULL);
 	fputs(printed, stdout);
 	return 0;
 }
