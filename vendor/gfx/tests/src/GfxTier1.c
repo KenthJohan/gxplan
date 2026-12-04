@@ -223,13 +223,13 @@ void GfxTier1_test_transient(void)
 	uint32_t passes[1], draws[4];
 	gfx_tier1_workspace_t work = {
 		.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 4,
-		.scratch_buffer_id = 99, .scratch_data_id = 30
+		.scratch_buffer_id = 99
 	};
 	gfx_source_map_entry_t map[32];
 	gfx_compiled_stream_t compiled;
 	uint32_t a[] = {1, 2, 3, 4}, b[] = {5, 6, 7};
 	push_pass(&input, 1, 1, 0);
-	test_assert(gfx_cmd_push_data(&input, 1, a, sizeof(a)) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 1, .size = sizeof(a), .bytes = a}) == GFX_OK);
 	gfx_hl_draw_packet_t packet = {
 		.header = {GFX_OP_HL_DRAW_PACKET, 0, sizeof(packet)}, .pass_id = 1,
 		.pipeline_id = 2, .vertex_data_id = 1, .vertex_stride = 4,
@@ -237,7 +237,7 @@ void GfxTier1_test_transient(void)
 	};
 	uint32_t first = input.offset;
 	test_assert(gfx_cmd_push(&input, &packet) == GFX_OK);
-	test_assert(gfx_cmd_push_data(&input, 2, b, sizeof(b)) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 2, .size = sizeof(b), .bytes = b}) == GFX_OK);
 	packet.vertex_data_id = 2;
 	packet.first_vertex = 0;
 	test_assert(gfx_cmd_push(&input, &packet) == GFX_OK);
@@ -251,7 +251,7 @@ void GfxTier1_test_transient(void)
 	test_assert(gfx_cmd_push(&input, &packet) == GFX_OK);
 	submit(&input);
 	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
-	uint32_t uploads = 0, creates = 0, destroys = 0, draws_seen = 0, pipeline_binds = 0, buffer_binds = 0;
+	uint32_t data_definitions = 0, uploads = 0, creates = 0, destroys = 0, draws_seen = 0, pipeline_binds = 0, buffer_binds = 0;
 	gfx_cmd_iter_t iter = gfx_cmd_iter(compiled.bytes, compiled.size);
 	gfx_cmd_view_t cmd;
 	while (gfx_cmd_next(&iter, &cmd)) {
@@ -263,16 +263,16 @@ void GfxTier1_test_transient(void)
 		} else if (cmd.header.opcode == GFX_OP_LL_DATA) {
 			cmd_data_t data;
 			memcpy(&data, cmd.bytes, sizeof(data));
-			if (data.id == 30) {
-				test_assert(data.size == 2 * sizeof(a) + sizeof(b));
-				test_assert(memcmp(cmd.bytes + sizeof(data), a, sizeof(a)) == 0);
-				test_assert(memcmp(cmd.bytes + sizeof(data) + sizeof(a), b, sizeof(b)) == 0);
-				test_assert(memcmp(cmd.bytes + sizeof(data) + sizeof(a) + sizeof(b), a, sizeof(a)) == 0);
-			}
+			test_assert((data.id == 1 && data.bytes == a && data.size == sizeof(a)) ||
+			            (data.id == 2 && data.bytes == b && data.size == sizeof(b)));
+			data_definitions++;
 		} else if (cmd.header.opcode == GFX_OP_LL_BUFFER_UPLOAD) {
 			cmd_buffer_upload_t upload;
 			memcpy(&upload, cmd.bytes, sizeof(upload));
-			test_assert(upload.buffer_id == 99 && upload.data_id == 30 && upload.dst_offset == 0);
+			test_assert(upload.buffer_id == 99);
+			test_assert(upload.data_id == (uploads == 1 ? 2 : 1));
+			test_assert(upload.dst_offset == (uploads == 0 ? 0 : uploads == 1 ? sizeof(a) : sizeof(a) + sizeof(b)));
+			test_assert(upload.size_bytes == (uploads == 1 ? sizeof(b) : sizeof(a)));
 			uploads++;
 		} else if (cmd.header.opcode == GFX_OP_LL_BIND_PIPELINE) {
 			pipeline_binds++;
@@ -295,7 +295,7 @@ void GfxTier1_test_transient(void)
 		}
 	}
 	test_assert(iter.result.code == GFX_OK);
-	test_assert(creates == 1 && uploads == 1 && destroys == 1 && draws_seen == 4 && pipeline_binds == 1 && buffer_binds == 4);
+	test_assert(data_definitions == 2 && creates == 1 && uploads == 3 && destroys == 1 && draws_seen == 4 && pipeline_binds == 1 && buffer_binds == 4);
 	test_assert(map[2].input_offset == first && map[2].input_opcode == GFX_OP_HL_DRAW_PACKET);
 	test_assert(gfx_compiled_validate(&compiled, TEST_DATA_TABLE).code == GFX_OK);
 }
@@ -307,7 +307,7 @@ void GfxTier1_test_transient_errors(void)
 	uint32_t passes[1], draws[1], data[4] = {0};
 	gfx_tier1_workspace_t work = {
 		.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 1,
-		.scratch_buffer_id = 9, .scratch_data_id = 3
+		.scratch_buffer_id = 9
 	};
 	gfx_source_map_entry_t map[16];
 	gfx_compiled_stream_t compiled;
@@ -318,11 +318,11 @@ void GfxTier1_test_transient_errors(void)
 	push_pass(&input, 1, 1, 0);
 	uint32_t draw_offset = input.offset;
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
-	test_assert(gfx_cmd_push_data(&input, 1, data, sizeof(data)) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 1, .size = sizeof(data), .bytes = data}) == GFX_OK);
 	submit(&input);
 	test_assert(gfx_tier1_validate(bytes, input.offset, TEST_DATA_TABLE, work).code == GFX_ERROR_INVALID_HANDLE);
 	input.offset = 0;
-	test_assert(gfx_cmd_push_data(&input, 1, data, sizeof(data)) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 1, .size = sizeof(data), .bytes = data}) == GFX_OK);
 	push_pass(&input, 1, 1, 0);
 	draw_offset = input.offset;
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
@@ -336,15 +336,9 @@ void GfxTier1_test_transient_errors(void)
 	test_assert(gfx_tier1_validate(bytes, input.offset, TEST_DATA_TABLE, work).code == GFX_ERROR_INVALID_HANDLE);
 	draw.vertex_buffer_id = 0;
 	memcpy(bytes + draw_offset, &draw, sizeof(draw));
-	work.scratch_data_id = 1;
-	test_assert(gfx_tier1_validate(bytes, input.offset, TEST_DATA_TABLE, work).code == GFX_ERROR_INVALID_HANDLE);
-	work.scratch_data_id = 3;
 	work.scratch_buffer_id = 0;
 	test_assert(gfx_tier1_validate(bytes, input.offset, TEST_DATA_TABLE, work).code == GFX_ERROR_INVALID_HANDLE);
 	work.scratch_buffer_id = 9;
-	work.scratch_data_id = 4096;
-	test_assert(gfx_tier1_validate(bytes, input.offset, TEST_DATA_TABLE, work).code == GFX_ERROR_CAPACITY_EXCEEDED);
-	work.scratch_data_id = 3;
 	draw.depth = NAN;
 	memcpy(bytes + draw_offset, &draw, sizeof(draw));
 	test_assert(gfx_tier1_validate(bytes, input.offset, TEST_DATA_TABLE, work).code == GFX_ERROR_UNSUPPORTED_VALUE);
@@ -363,7 +357,7 @@ void GfxTier1_test_transient_errors(void)
 		.size_bytes = 16, .usage_flags = GFX_BUFFER_VERTEX
 	};
 	test_assert(gfx_cmd_push(&input, &collision) == GFX_OK);
-	test_assert(gfx_cmd_push_data(&input, 1, data, sizeof(data)) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 1, .size = sizeof(data), .bytes = data}) == GFX_OK);
 	push_pass(&input, 1, 1, 0);
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
 	submit(&input);
@@ -413,9 +407,8 @@ void GfxTier1_test_layer_sorting(void)
 	input.offset = 0;
 	uint32_t vertices[] = {1, 2, 3};
 	work.scratch_buffer_id = 99;
-	work.scratch_data_id = 3;
 	push_pass(&input, 1, 1, 0);
-	test_assert(gfx_cmd_push_data(&input, 1, vertices, sizeof(vertices)) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 1, .size = sizeof(vertices), .bytes = vertices}) == GFX_OK);
 	draw.vertex_buffer_id = 0;
 	draw.vertex_data_id = 1;
 	draw.vertex_stride = 4;
@@ -424,7 +417,7 @@ void GfxTier1_test_layer_sorting(void)
 	draw.first_vertex = 0;
 	draw.pipeline_id = 2;
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
-	test_assert(gfx_cmd_push_data(&input, 2, vertices, sizeof(vertices)) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 2, .size = sizeof(vertices), .bytes = vertices}) == GFX_OK);
 	draw.vertex_data_id = 2;
 	draw.pipeline_id = 1;
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);

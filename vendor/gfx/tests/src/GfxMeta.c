@@ -23,9 +23,11 @@ static gfx_result_t parse_text(const gfx_meta_registry_t *reg, const char *text,
                                gfx_meta_error_t *err, gfx_meta_line_t *lines, uint32_t *line_count)
 {
 	static uint64_t scratch[2048];
+	static uint8_t payloads[65536];
 	gfx_meta_symbol_t symbols[64];
 	gfx_meta_parse_storage_t st = {
-		.scratch = scratch, .scratch_bytes = sizeof(scratch), .symbols = symbols, .symbol_capacity = 64,
+		.scratch = scratch, .scratch_bytes = sizeof(scratch), .payloads = payloads, .payload_capacity = sizeof(payloads),
+		.symbols = symbols, .symbol_capacity = 64,
 		.lines = lines, .line_capacity = lines ? 64 : 0};
 	out->offset = 0;
 	gfx_result_t result = gfx_meta_parse(reg, text, out, &st, err);
@@ -218,8 +220,9 @@ void GfxMeta_test_parse_errors(void)
 
 	gfx_bytebuf_t small = {bytes, 0, 8};
 	static uint64_t scratch[64];
+	static uint8_t payloads[64];
 	gfx_meta_symbol_t symbols[1];
-	gfx_meta_parse_storage_t st = {.scratch = scratch, .scratch_bytes = sizeof(scratch), .symbols = symbols, .symbol_capacity = 1};
+	gfx_meta_parse_storage_t st = {.scratch = scratch, .scratch_bytes = sizeof(scratch), .payloads = payloads, .payload_capacity = sizeof(payloads), .symbols = symbols, .symbol_capacity = 1};
 	test_assert(gfx_meta_parse(&reg, "FRAME_BEGIN window_id=1\n", &small, &st, &err) == GFX_ERROR_CAPACITY_EXCEEDED);
 	out.offset = 0;
 	test_assert(gfx_meta_parse(&reg, "FRAME_BEGIN window_id=$a\nFRAME_END window_id=$b\n", &out, &st, &err) == GFX_ERROR_CAPACITY_EXCEEDED);
@@ -355,7 +358,7 @@ void GfxMeta_test_data_and_symbols(void)
 	memcpy(&data, cmd.bytes, sizeof(data));
 	test_assert(data.id == 1 && data.size == 2 * sizeof(vertex_t));
 	float v[5];
-	memcpy(v, cmd.bytes + sizeof(data) + sizeof(vertex_t), sizeof(v));
+	memcpy(v, (const uint8_t *)data.bytes + sizeof(vertex_t), sizeof(v));
 	test_assert(v[0] == 2 && v[1] == 3 && v[3] == 1 && v[4] == 0);
 	test_assert(gfx_cmd_next(&it, &cmd) && cmd.header.opcode == GFX_OP_HL_PASS_DEFINE);
 	gfx_hl_pass_define_t pass;
@@ -420,7 +423,7 @@ void GfxMeta_test_print_compiled(void)
 	gfx_data_table_t table = {entries, 64};
 	uint32_t passes[2], draws[2];
 	gfx_tier1_workspace_t work = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 2,
-	                              .scratch_buffer_id = 100, .scratch_data_id = 63};
+	                              .scratch_buffer_id = 100};
 	gfx_source_map_entry_t map[64];
 	gfx_compiled_stream_t compiled;
 	gfx_validation_result_t v = gfx_tier1_compile(in.buf, in.offset, &out, map, 64, &compiled, table, work);

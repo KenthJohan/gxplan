@@ -9,6 +9,10 @@
 /* Allocate IDs from the records already in this stream, including after reset. */
 static inline gfx_result_t test_data_append(gfx_bytebuf_t *stream, const void *bytes, uint32_t size, uint32_t *id)
 {
+	if (!bytes && size)
+		return GFX_ERROR_INVALID_ARGUMENT;
+	if (size && size > UINTPTR_MAX - (uintptr_t)bytes)
+		return GFX_ERROR_SIZE_OVERFLOW;
 	gfx_cmd_iter_t iter = gfx_cmd_iter(stream->buf, stream->offset);
 	gfx_cmd_view_t view;
 	uint32_t next = 1;
@@ -24,7 +28,7 @@ static inline gfx_result_t test_data_append(gfx_bytebuf_t *stream, const void *b
 	}
 	if (iter.result.code != GFX_OK)
 		return iter.result.code;
-	gfx_result_t result = gfx_cmd_push_data(stream, next, bytes, size);
+	gfx_result_t result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = next, .size = size, .bytes = bytes});
 	if (result == GFX_OK)
 		*id = next;
 	return result;

@@ -82,7 +82,7 @@ FIELDS(buffer_create) {
 	F(cmd_buffer_create_t, usage_flags, "buffer_usage")};
 FIELDS(buffer_upload) {
 	HDR, FH(cmd_buffer_upload_t, buffer_id, "buffer"), F(cmd_buffer_upload_t, dst_offset, "u32"),
-	FD(cmd_buffer_upload_t, data_id, NULL)};
+	FD(cmd_buffer_upload_t, data_id, NULL), F(cmd_buffer_upload_t, size_bytes, "u32")};
 FIELDS(buffer_destroy) {HDR, FH(cmd_buffer_destroy_t, buffer_id, "buffer")};
 FIELDS(texture_create) {
 	HDR, FH(cmd_texture_create_t, tex_id, "texture"), F(cmd_texture_create_t, width, "u16"),

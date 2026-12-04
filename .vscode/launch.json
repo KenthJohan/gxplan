@@ -27,5 +27,28 @@
 				"externalConsole": false,
 			}
 		},
+		{
+			"name": "Launch example_out_of_order_vertex_data",
+			"type": "cppdbg",
+			"request": "launch",
+			"stopAtEntry": false,
+			"cwd": "${workspaceFolder}/apps/example_out_of_order_vertex_data",
+			"environment": [
+				{
+					"name": "LD_LIBRARY_PATH",
+					"value": "${env:HOME}/bake3/x64-Linux/debug/lib/:/usr/local/lib/"
+				},
+			],
+			"program": "${workspaceFolder}/apps/example_out_of_order_vertex_data/.bake/x64-Linux-debug/example_out_of_order_vertex_data",
+			"args": [],
+			"osx": {
+				"MIMode": "lldb",
+				"targetArchitecture": "arm64",
+				"externalConsole": false,
+			},
+			"linux": {
+				"externalConsole": false,
+			}
+		},
 	]
 }

@@ -56,7 +56,6 @@ typedef struct gfx_backend_sdlgpu {
 	SDL_GPURenderPass    *pass;
 	SDL_GPUCommandBuffer *upload_command;
 	SDL_GPUCopyPass      *copy_pass;
-	bool                  uploaded_buffers[GFX_BACKEND_SDLGPU_MAX_HANDLES];
 	gfx_handle_t          frame_window;
 	gfx_handle_t          bound_pipeline;
 	gfx_handle_t          bound_buffer;
@@ -132,7 +131,6 @@ static gfx_result_t flush_uploads(sdl_backend_t *ctx)
 	ctx->copy_pass                = NULL;
 	SDL_GPUCommandBuffer *command = ctx->upload_command;
 	ctx->upload_command           = NULL;
-	memset(ctx->uploaded_buffers, 0, sizeof(ctx->uploaded_buffers));
 	if (!SDL_SubmitGPUCommandBuffer(command))
 		return sdl_error(ctx);
 	return GFX_OK;
@@ -202,14 +200,12 @@ static gfx_result_t upload_buffer(sdl_backend_t *ctx, const cmd_buffer_upload_t 
 	gpu_buffer_t *r = find_buffer(ctx, c->buffer_id);
 	if (!r)
 		return fail(ctx, GFX_ERROR_INVALID_HANDLE, "unknown buffer");
-	if (!data.size || ((c->dst_offset | data.size) & 3u) || c->dst_offset > r->size || data.size > r->size - c->dst_offset)
+	uint32_t upload_size = c->size_bytes ? c->size_bytes : data.size;
+	if (!data.size || ((c->dst_offset | upload_size) & 3u) ||
+	    upload_size < data.size || upload_size - data.size > 3u ||
+	    c->dst_offset > r->size || upload_size > r->size - c->dst_offset)
 		return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "invalid buffer upload range");
-	if (ctx->uploaded_buffers[c->buffer_id]) {
-		gfx_result_t result = flush_uploads(ctx);
-		if (result != GFX_OK)
-			return result;
-	}
-	SDL_GPUTransferBufferCreateInfo info     = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = data.size};
+	SDL_GPUTransferBufferCreateInfo info     = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = upload_size};
 	SDL_GPUTransferBuffer          *transfer = SDL_CreateGPUTransferBuffer(ctx->device, &info);
 	if (!transfer)
 		return sdl_error(ctx);
@@ -220,6 +216,8 @@ static gfx_result_t upload_buffer(sdl_backend_t *ctx, const cmd_buffer_upload_t 
 		return result;
 	}
 	memcpy(mapped, data.bytes, data.size);
+	if (upload_size > data.size)
+		memset((uint8_t *)mapped + data.size, 0, upload_size - data.size);
 	SDL_UnmapGPUTransferBuffer(ctx->device, transfer);
 	if (!ctx->upload_command) {
 		ctx->upload_command = SDL_AcquireGPUCommandBuffer(ctx->device);
@@ -239,10 +237,99 @@ static gfx_result_t upload_buffer(sdl_backend_t *ctx, const cmd_buffer_upload_t 
 		}
 	}
 	SDL_GPUTransferBufferLocation source = {.transfer_buffer = transfer};
-	SDL_GPUBufferRegion           dest   = {.buffer = r->buffer, .offset = c->dst_offset, .size = data.size};
+	SDL_GPUBufferRegion           dest   = {.buffer = r->buffer, .offset = c->dst_offset, .size = upload_size};
 	SDL_UploadToGPUBuffer(ctx->copy_pass, &source, &dest, false);
-	ctx->uploaded_buffers[c->buffer_id] = true;
 	/* SDL defers disposal until recorded GPU use has finished. */
+	SDL_ReleaseGPUTransferBuffer(ctx->device, transfer);
+	return GFX_OK;
+}
+
+static gfx_result_t upload_buffer_batch(sdl_backend_t *ctx, const uint8_t *stream, uint32_t start, uint32_t end,
+                                        gfx_data_table_t table, uint32_t *error_offset)
+{
+	uint32_t total = 0;
+	gfx_cmd_iter_t iter = gfx_cmd_iter(stream + start, end - start);
+	gfx_cmd_view_t cmd;
+	while (gfx_cmd_next(&iter, &cmd)) {
+		cmd_buffer_upload_t upload;
+		memcpy(&upload, cmd.bytes, sizeof(upload));
+		gpu_buffer_t *buffer = find_buffer(ctx, upload.buffer_id);
+		gfx_data_entry_t data = table.entries[upload.data_id];
+		uint32_t upload_size = upload.size_bytes ? upload.size_bytes : data.size;
+		if (!buffer) {
+			*error_offset = start + cmd.offset;
+			return fail(ctx, GFX_ERROR_INVALID_HANDLE, "unknown buffer");
+		}
+		if (!data.size || ((upload.dst_offset | upload_size) & 3u) ||
+		    upload_size < data.size || upload_size - data.size > 3u ||
+		    upload.dst_offset > buffer->size || upload_size > buffer->size - upload.dst_offset) {
+			*error_offset = start + cmd.offset;
+			return fail(ctx, GFX_ERROR_UNSUPPORTED_VALUE, "invalid buffer upload range");
+		}
+		if (upload_size > UINT32_MAX - total) {
+			*error_offset = start + cmd.offset;
+			return fail(ctx, GFX_ERROR_SIZE_OVERFLOW, "buffer upload batch is too large");
+		}
+		total += upload_size;
+	}
+	if (iter.result.code != GFX_OK)
+		return fail(ctx, iter.result.code, "invalid upload batch");
+
+	SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = total};
+	SDL_GPUTransferBuffer *transfer = SDL_CreateGPUTransferBuffer(ctx->device, &info);
+	if (!transfer)
+		return sdl_error(ctx);
+	void *mapped = SDL_MapGPUTransferBuffer(ctx->device, transfer, false);
+	if (!mapped) {
+		gfx_result_t result = sdl_error(ctx);
+		SDL_ReleaseGPUTransferBuffer(ctx->device, transfer);
+		return result;
+	}
+
+	uint32_t transfer_offset = 0;
+	iter = gfx_cmd_iter(stream + start, end - start);
+	while (gfx_cmd_next(&iter, &cmd)) {
+		cmd_buffer_upload_t upload;
+		memcpy(&upload, cmd.bytes, sizeof(upload));
+		gfx_data_entry_t data = table.entries[upload.data_id];
+		uint32_t upload_size = upload.size_bytes ? upload.size_bytes : data.size;
+		memcpy((uint8_t *)mapped + transfer_offset, data.bytes, data.size);
+		if (upload_size > data.size)
+			memset((uint8_t *)mapped + transfer_offset + data.size, 0, upload_size - data.size);
+		transfer_offset += upload_size;
+	}
+	SDL_UnmapGPUTransferBuffer(ctx->device, transfer);
+	if (!ctx->upload_command) {
+		ctx->upload_command = SDL_AcquireGPUCommandBuffer(ctx->device);
+		if (!ctx->upload_command) {
+			gfx_result_t result = sdl_error(ctx);
+			SDL_ReleaseGPUTransferBuffer(ctx->device, transfer);
+			return result;
+		}
+		ctx->copy_pass = SDL_BeginGPUCopyPass(ctx->upload_command);
+		if (!ctx->copy_pass) {
+			gfx_result_t result = sdl_error(ctx);
+			if (!SDL_CancelGPUCommandBuffer(ctx->upload_command))
+				SDL_LogError(SDL_LOG_CATEGORY_GPU, "cancel upload: %s", SDL_GetError());
+			ctx->upload_command = NULL;
+			SDL_ReleaseGPUTransferBuffer(ctx->device, transfer);
+			return result;
+		}
+	}
+
+	transfer_offset = 0;
+	iter = gfx_cmd_iter(stream + start, end - start);
+	while (gfx_cmd_next(&iter, &cmd)) {
+		cmd_buffer_upload_t upload;
+		memcpy(&upload, cmd.bytes, sizeof(upload));
+		gfx_data_entry_t data = table.entries[upload.data_id];
+		uint32_t upload_size = upload.size_bytes ? upload.size_bytes : data.size;
+		gpu_buffer_t *buffer = find_buffer(ctx, upload.buffer_id);
+		SDL_GPUTransferBufferLocation source = {.transfer_buffer = transfer, .offset = transfer_offset};
+		SDL_GPUBufferRegion dest = {.buffer = buffer->buffer, .offset = upload.dst_offset, .size = upload_size};
+		SDL_UploadToGPUBuffer(ctx->copy_pass, &source, &dest, false);
+		transfer_offset += upload_size;
+	}
 	SDL_ReleaseGPUTransferBuffer(ctx->device, transfer);
 	return GFX_OK;
 }
@@ -596,6 +683,7 @@ static gfx_execution_result_t execute_validated(gfx_backend_sdlgpu_t *backend, c
 	gfx_execution_result_t result = {.code = GFX_OK, .opcode = UINT16_MAX};
 	gfx_cmd_iter_t iter = gfx_cmd_iter(stream, size);
 	gfx_cmd_view_t cmd;
+	const uint8_t *bytes = stream;
 	while (gfx_cmd_next(&iter, &cmd)) {
 		if (!supports(cmd.header.opcode)) {
 			result.code = GFX_ERROR_UNSUPPORTED_OPCODE;
@@ -606,6 +694,48 @@ static gfx_execution_result_t execute_validated(gfx_backend_sdlgpu_t *backend, c
 	}
 	iter = gfx_cmd_iter(stream, size);
 	while (gfx_cmd_next(&iter, &cmd)) {
+		if (cmd.header.opcode == GFX_OP_LL_BUFFER_UPLOAD) {
+			uint32_t start = cmd.offset, end = iter.offset;
+			gfx_cmd_iter_t batch = gfx_cmd_iter(bytes + start, size - start);
+			gfx_cmd_view_t upload;
+			while (gfx_cmd_next(&batch, &upload)) {
+				if (upload.header.opcode != GFX_OP_LL_BUFFER_UPLOAD)
+					break;
+				end = start + batch.offset;
+			}
+			uint32_t error_offset = start;
+			result.code = upload_buffer_batch((sdl_backend_t *)backend, bytes, start, end, table, &error_offset);
+			if (result.code != GFX_OK) {
+				sdl_backend_t *ctx = (sdl_backend_t *)backend;
+				result.offset = error_offset;
+				result.opcode = GFX_OP_LL_BUFFER_UPLOAD;
+				ctx->failed = true;
+				if (ctx->upload_command) {
+					char original_error[sizeof(ctx->error)];
+					SDL_strlcpy(original_error, ctx->error, sizeof(original_error));
+					if (flush_uploads(ctx) != GFX_OK)
+						SDL_LogError(SDL_LOG_CATEGORY_GPU, "upload flush after error failed: %s", ctx->error);
+					SDL_strlcpy(ctx->error, original_error, sizeof(ctx->error));
+				}
+				if (ctx->pass) {
+					SDL_EndGPURenderPass(ctx->pass);
+					ctx->pass = NULL;
+				}
+				if (ctx->command) {
+					bool ok = ctx->acquired ? SDL_SubmitGPUCommandBuffer(ctx->command) : SDL_CancelGPUCommandBuffer(ctx->command);
+					if (!ok)
+						SDL_LogError(SDL_LOG_CATEGORY_GPU, "frame cleanup failed: %s", SDL_GetError());
+					ctx->command = NULL;
+				}
+				if (ctx->frame_window)
+					ctx->windows[ctx->frame_window].acquired_swapchain = NULL;
+				result.message = ctx->error;
+				return result;
+			}
+			while (iter.offset < end)
+				gfx_cmd_next(&iter, &cmd);
+			continue;
+		}
 		result.code = execute(backend, cmd.header.opcode, cmd.bytes, &result.skipped_frames, &result.message, table);
 		if (result.code != GFX_OK) {
 			result.offset = cmd.offset;

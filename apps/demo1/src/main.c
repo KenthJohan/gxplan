@@ -36,26 +36,26 @@ static const vertex_t vertices[] = {{{0.0f, -0.75f}, {1.0f, 0.0f, 0.0f}}, {{0.75
 static gfx_result_t record_setup(gfx_bytebuf_t *stream)
 {
 	gfx_result_t            append_result;
-	const char              title[]  = "gxplan SDL3 GPU";
-	const char              entry[]  = "main";
+	static const char       title[]  = "gxplan SDL3 GPU";
+	static const char       entry[]  = "main";
 	cmd_window_create_t     window   = {.header = {.opcode = GFX_OP_LL_WINDOW_CREATE, .byte_size = sizeof(window)}, .window_id = WINDOW_ID, .swapchain_tex_id = SWAPCHAIN_ID, .width = 800, .height = 600, .present_mode = GFX_PRESENT_VSYNC, .window_flags = GFX_WINDOW_RESIZABLE | GFX_WINDOW_HIGH_DPI, .title_data_id = TITLE_DATA_ID};
 	cmd_buffer_create_t     buffer   = {.header = {.opcode = GFX_OP_LL_BUFFER_CREATE, .byte_size = sizeof(buffer)}, .buffer_id = BUFFER_ID, .size_bytes = sizeof(vertices), .usage_flags = GFX_BUFFER_VERTEX};
 	cmd_buffer_upload_t     upload   = {.header = {.opcode = GFX_OP_LL_BUFFER_UPLOAD, .byte_size = sizeof(upload)}, .buffer_id = BUFFER_ID, .data_id = VERTEX_DATA_ID};
-	const gfx_vertex_attr_t attrs[]  = {{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)}, {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
+	static const gfx_vertex_attr_t attrs[] = {{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)}, {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
 	cmd_shader_create_t     vs       = {.header = {.opcode = GFX_OP_LL_SHADER_CREATE, .byte_size = sizeof(vs)}, .shader_id = VS_ID, .stage = GFX_STAGE_VERTEX, .format = GFX_SHADER_SPIRV, .code_data_id = VS_CODE_DATA_ID, .entrypoint_data_id = ENTRYPOINT_DATA_ID};
 	cmd_shader_create_t     fs       = {.header = {.opcode = GFX_OP_LL_SHADER_CREATE, .byte_size = sizeof(fs)}, .shader_id = FS_ID, .stage = GFX_STAGE_FRAGMENT, .format = GFX_SHADER_SPIRV, .code_data_id = FS_CODE_DATA_ID, .entrypoint_data_id = ENTRYPOINT_DATA_ID};
 	cmd_pipeline_create_t   pipeline = {.header = {.opcode = GFX_OP_LL_PIPELINE_CREATE, .byte_size = sizeof(pipeline)}, .pipeline_id = PIPELINE_ID, .vs_id = VS_ID, .fs_id = FS_ID, .target_window_id = WINDOW_ID, .vertex_stride = sizeof(vertex_t), .attr_count = 2, .topology = GFX_TOPOLOGY_TRIANGLES, .cull_mode = GFX_CULL_NONE, .depth_test = GFX_DEPTH_OFF, .blend_mode = GFX_BLEND_OPAQUE, .attrs_data_id = ATTRS_DATA_ID};
-	if ((append_result = gfx_cmd_push_data(stream, TITLE_DATA_ID, title, sizeof(title) - 1)) != GFX_OK ||
+	if ((append_result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = TITLE_DATA_ID, .size = sizeof(title) - 1, .bytes = title})) != GFX_OK ||
 	    (append_result = gfx_cmd_push(stream, &window)) != GFX_OK ||
 	    (append_result = gfx_cmd_push(stream, &buffer)) != GFX_OK ||
-	    (append_result = gfx_cmd_push_data(stream, VERTEX_DATA_ID, vertices, sizeof(vertices))) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = VERTEX_DATA_ID, .size = sizeof(vertices), .bytes = vertices})) != GFX_OK ||
 	    (append_result = gfx_cmd_push(stream, &upload)) != GFX_OK ||
-	    (append_result = gfx_cmd_push_data(stream, VS_CODE_DATA_ID, triangle_vertex_spv, triangle_vertex_spv_len)) != GFX_OK ||
-	    (append_result = gfx_cmd_push_data(stream, FS_CODE_DATA_ID, triangle_fragment_spv, triangle_fragment_spv_len)) != GFX_OK ||
-	    (append_result = gfx_cmd_push_data(stream, ENTRYPOINT_DATA_ID, entry, sizeof(entry) - 1)) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = VS_CODE_DATA_ID, .size = triangle_vertex_spv_len, .bytes = triangle_vertex_spv})) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = FS_CODE_DATA_ID, .size = triangle_fragment_spv_len, .bytes = triangle_fragment_spv})) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = ENTRYPOINT_DATA_ID, .size = sizeof(entry) - 1, .bytes = entry})) != GFX_OK ||
 	    (append_result = gfx_cmd_push(stream, &vs)) != GFX_OK ||
 	    (append_result = gfx_cmd_push(stream, &fs)) != GFX_OK ||
-	    (append_result = gfx_cmd_push_data(stream, ATTRS_DATA_ID, attrs, sizeof(attrs))) != GFX_OK ||
+	    (append_result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = ATTRS_DATA_ID, .size = sizeof(attrs), .bytes = attrs})) != GFX_OK ||
 	    (append_result = gfx_cmd_push(stream, &pipeline)) != GFX_OK)
 		goto failed;
 	return GFX_OK;

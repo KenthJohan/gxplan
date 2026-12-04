@@ -32,7 +32,7 @@ static const vertex_t baseline_vertices[] = {
 
 static gfx_result_t shader(gfx_bytebuf_t *stream, gfx_handle_t id, uint8_t stage, const unsigned char *code, uint32_t size)
 {
-	const char entry[] = "main";
+	static const char entry[] = "main";
 	cmd_shader_create_t cmd = {.header = {GFX_OP_LL_SHADER_CREATE, 0, sizeof(cmd)}, .shader_id = id, .stage = stage, .format = GFX_SHADER_SPIRV};
 	gfx_result_t result = test_data_append(stream, code, size, &cmd.code_data_id);
 	if (result != GFX_OK)
@@ -47,12 +47,12 @@ static gfx_result_t shader(gfx_bytebuf_t *stream, gfx_handle_t id, uint8_t stage
 static gfx_result_t record_baseline_setup(gfx_bytebuf_t *stream)
 {
 	gfx_result_t append_result;
-	const char              title[] = "gfx baseline conformance";
+	static const char       title[] = "gfx baseline conformance";
 	cmd_window_create_t     window = {.window_id = WINDOW_ID, .swapchain_tex_id = SWAPCHAIN_ID, .width = 64, .height = 64, .present_mode = GFX_PRESENT_VSYNC};
 	cmd_buffer_create_t     buffer = {.buffer_id = BUFFER_ID, .size_bytes = 4096, .usage_flags = GFX_BUFFER_VERTEX};
 	cmd_buffer_upload_t     upload = {.buffer_id = BUFFER_ID};
 	cmd_pipeline_create_t   pipeline = {.pipeline_id = PIPELINE_ID, .vs_id = VS_ID, .fs_id = FS_ID, .target_window_id = WINDOW_ID, .vertex_stride = sizeof(vertex_t), .attr_count = 2, .topology = GFX_TOPOLOGY_TRIANGLES, .cull_mode = GFX_CULL_NONE, .depth_test = GFX_DEPTH_OFF, .blend_mode = GFX_BLEND_OPAQUE};
-	const gfx_vertex_attr_t attrs[] = {{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)}, {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
+	static const gfx_vertex_attr_t attrs[] = {{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)}, {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
 	window.header = (gfx_cmd_header_t){GFX_OP_LL_WINDOW_CREATE, 0, sizeof(window)};
 	buffer.header = (gfx_cmd_header_t){GFX_OP_LL_BUFFER_CREATE, 0, sizeof(buffer)};
 	upload.header = (gfx_cmd_header_t){GFX_OP_LL_BUFFER_UPLOAD, 0, sizeof(upload)};
@@ -78,12 +78,12 @@ static gfx_result_t record_baseline_setup(gfx_bytebuf_t *stream)
 static gfx_result_t record_setup(gfx_bytebuf_t *stream)
 {
 	gfx_result_t append_result;
-	const char              title[]  = "gfx SDL3 GPU tests";
+	static const char       title[]  = "gfx SDL3 GPU tests";
 	cmd_window_create_t     window   = {.window_id = WINDOW_ID, .swapchain_tex_id = SWAPCHAIN_ID, .width = 800, .height = 600, .present_mode = GFX_PRESENT_VSYNC, .window_flags = GFX_WINDOW_RESIZABLE | GFX_WINDOW_HIGH_DPI};
 	cmd_buffer_create_t     buffer   = {.buffer_id = BUFFER_ID, .size_bytes = sizeof(vertices), .usage_flags = GFX_BUFFER_VERTEX};
 	cmd_buffer_upload_t     upload   = {.buffer_id = BUFFER_ID};
 	cmd_pipeline_create_t   pipeline = {.pipeline_id = PIPELINE_ID, .vs_id = VS_ID, .fs_id = FS_ID, .target_window_id = WINDOW_ID, .vertex_stride = sizeof(vertex_t), .attr_count = 2, .topology = GFX_TOPOLOGY_TRIANGLES, .cull_mode = GFX_CULL_NONE, .depth_test = GFX_DEPTH_OFF, .blend_mode = GFX_BLEND_OPAQUE};
-	const gfx_vertex_attr_t attrs[]  = {{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)}, {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
+	static const gfx_vertex_attr_t attrs[] = {{.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)}, {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
 	window.header = (gfx_cmd_header_t){GFX_OP_LL_WINDOW_CREATE, 0, sizeof(window)};
 	buffer.header = (gfx_cmd_header_t){GFX_OP_LL_BUFFER_CREATE, 0, sizeof(buffer)};
 	upload.header = (gfx_cmd_header_t){GFX_OP_LL_BUFFER_UPLOAD, 0, sizeof(upload)};

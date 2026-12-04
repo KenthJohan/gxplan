@@ -14,8 +14,9 @@ extern "C" {
  * Commands are authored and pushed from C. The current in-process byte stream
  * is an implementation detail, not a stable binary or wire command format.
  *
- * Data records carry bytes and padding. All other commands have fixed layouts
- * and refer to previously defined stream-local data by ID.
+ * Data records contain a borrowed pointer and byte size. All other commands
+ * have fixed layouts and refer to previously defined stream-local data by ID.
+ * Streams are process-local and must not outlive or serialize their payloads.
  *
  * Data IDs are nonzero and unique within the stream; consumers must refer to
  * previously defined IDs. Data records may appear anywhere and may be reused.
@@ -28,16 +29,17 @@ extern "C" {
  * commands and multiple complete frames.
  */
 
-/** Data definition followed by size bytes and four-byte padding. */
+/** Fixed-size reference to caller-owned payload memory. */
 typedef struct {
-	gfx_cmd_header_t header; ///< Byte size includes this structure, data and padding.
-	uint32_t id; ///< Nonzero stream-local identifier.
-	uint32_t size; ///< Exact data length, excluding padding.
+	gfx_cmd_header_t header; ///< Header byte_size is sizeof(cmd_data_t).
+	uint32_t         id; ///< Nonzero stream-local identifier.
+	uint32_t         size; ///< Exact number of payload bytes.
+	const void      *bytes; ///< Borrowed payload; valid and immutable through execution.
 } cmd_data_t;
 
 /** Caller-owned scratch entry populated during validation. */
 typedef struct {
-	const uint8_t *bytes; ///< Data bytes within the validated stream.
+	const uint8_t *bytes; ///< Borrowed payload bytes.
 	uint32_t size; ///< Exact data length.
 	bool defined; ///< True when this ID has been defined, including empty data.
 } gfx_data_entry_t;
@@ -95,6 +97,7 @@ typedef struct {
 	gfx_handle_t     buffer_id; ///< Destination buffer handle.
 	uint32_t         dst_offset; ///< Destination byte offset.
 	uint32_t         data_id; ///< Upload data ID.
+	uint32_t         size_bytes; ///< Upload size; zero uses the exact data size, otherwise includes at most three zero padding bytes.
 } cmd_buffer_upload_t;
 
 /** Payload for GFX_OP_LL_BUFFER_DESTROY. */

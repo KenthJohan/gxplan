@@ -21,6 +21,8 @@ typedef struct {
 	gfx_meta_error_t          *err;
 	uint8_t                   *arena;
 	uint32_t                   used;
+	uint8_t                   *payloads;
+	uint32_t                   payload_used;
 	uint32_t                   symbol_count;
 } parser_t;
 
@@ -332,21 +334,23 @@ static gfx_result_t parse_file(parser_t *ps, uint8_t *dst, uint32_t capacity, ui
 	return GFX_OK;
 }
 
-/* Builds a payload at the free end of the scratch arena; nothing in the arena is live above it. */
+/* Payload storage outlives each statement because data descriptors borrow it. */
 static gfx_result_t parse_payload(parser_t *ps, int32_t elem, uint8_t **bytes, uint32_t *length)
 {
-	uint8_t *buf = ps->arena + ps->used;
-	uint32_t capacity = ps->st->scratch_bytes - ps->used;
+	uint32_t capacity = ps->st->payload_capacity - ps->payload_used;
+	uint8_t *buf = ps->payloads ? ps->payloads + ps->payload_used : NULL;
 	*bytes = buf;
+	uint32_t start_used = ps->payload_used;
 	skip(ps);
+	gfx_result_t result;
 	if (*ps->p == '"')
-		return parse_string(ps, buf, capacity, length);
-	if (*ps->p == '[') {
+		result = parse_string(ps, buf, capacity, length);
+	else if (*ps->p == '[') {
 		if (elem < 0)
 			return fail(ps, "this data has no element type; use a string, hex() or file()");
 		const gfx_meta_type_t *t = &ps->reg->types[elem];
 		uint32_t n = 0;
-		gfx_result_t result = expect(ps, '[');
+		result = expect(ps, '[');
 		while (result == GFX_OK) {
 			skip(ps);
 			if (*ps->p == ']') {
@@ -354,26 +358,33 @@ static gfx_result_t parse_payload(parser_t *ps, int32_t elem, uint8_t **bytes, u
 				break;
 			}
 			if (t->size > capacity - n)
-				return fail_code(ps, GFX_ERROR_CAPACITY_EXCEEDED, "scratch storage is full");
+				return fail_code(ps, GFX_ERROR_CAPACITY_EXCEEDED, "payload storage is full");
 			memset(buf + n, 0, t->size);
 			result = run_struct(ps, &ps->reg->program[t->prog_start], buf + n, true);
 			n += t->size;
 		}
 		*length = n;
-		return result;
+	} else {
+		const char *name;
+		uint32_t n;
+		if (read_ident(ps, &name, &n) && (equals(name, n, "hex") || equals(name, n, "file"))) {
+			bool hex = equals(name, n, "hex");
+			result = expect(ps, '(');
+			if (result == GFX_OK)
+				result = hex ? parse_hex(ps, buf, capacity, length) : parse_file(ps, buf, capacity, length);
+			if (result == GFX_OK)
+				result = expect(ps, ')');
+		} else {
+			return fail(ps, "expected a data payload");
+		}
 	}
-	const char *name;
-	uint32_t n;
-	if (read_ident(ps, &name, &n) && (equals(name, n, "hex") || equals(name, n, "file"))) {
-		bool hex = equals(name, n, "hex");
-		gfx_result_t result = expect(ps, '(');
-		if (result == GFX_OK)
-			result = hex ? parse_hex(ps, buf, capacity, length) : parse_file(ps, buf, capacity, length);
-		if (result == GFX_OK)
-			result = expect(ps, ')');
-		return result;
+	if (result == GFX_OK) {
+		uint32_t padded = (*length + 7u) & ~7u;
+		if (padded < *length || padded > capacity)
+			return fail_code(ps, GFX_ERROR_CAPACITY_EXCEEDED, "payload storage is full");
+		ps->payload_used = start_used + padded;
 	}
-	return fail(ps, "expected a data payload");
+	return result;
 }
 
 static gfx_result_t parse_data(parser_t *ps, const gfx_meta_pop_t *op, uint8_t *dst)
@@ -388,7 +399,7 @@ static gfx_result_t parse_data(parser_t *ps, const gfx_meta_pop_t *op, uint8_t *
 	gfx_result_t result = parse_payload(ps, op->a ? (int32_t)op->a - 1 : -1, &bytes, &length);
 	if (result == GFX_OK)
 		result = symbol_id(ps, "data", NULL, 0, &id);
-	if (result == GFX_OK && (result = gfx_cmd_push_data(ps->out, id, bytes, length)) != GFX_OK)
+	if (result == GFX_OK && (result = gfx_cmd_push(ps->out, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = id, .size = length, .bytes = bytes})) != GFX_OK)
 		return fail_code(ps, result, "cannot append data to the stream");
 	if (result == GFX_OK)
 		write_uint(dst, 4, id);
@@ -514,7 +525,7 @@ static gfx_result_t parse_data_command(parser_t *ps)
 	uint32_t length;
 	if ((result = parse_payload(ps, elem, &bytes, &length)) != GFX_OK)
 		return result;
-	if ((result = gfx_cmd_push_data(ps->out, id, bytes, length)) != GFX_OK)
+	if ((result = gfx_cmd_push(ps->out, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = id, .size = length, .bytes = bytes})) != GFX_OK)
 		return fail_code(ps, result, "cannot append data to the stream");
 	return GFX_OK;
 }
@@ -564,11 +575,13 @@ gfx_result_t gfx_meta_parse(const gfx_meta_registry_t *reg, const char *text, gf
                             gfx_meta_parse_storage_t *storage, gfx_meta_error_t *error)
 {
 	if (!reg || !text || !stream || !storage || !storage->scratch || ((uintptr_t)storage->scratch & 7) ||
+	    (!storage->payloads && storage->payload_capacity) ||
 	    (storage->symbol_capacity && !storage->symbols) || (storage->line_capacity && !storage->lines))
 		return GFX_ERROR_INVALID_ARGUMENT;
 	storage->line_count = 0;
+	storage->payload_used = 0;
 	parser_t ps = {.reg = reg, .src = text, .p = text, .line_start = text, .line = 1, .out = stream, .st = storage,
-	               .err = error, .arena = storage->scratch};
+	               .err = error, .arena = storage->scratch, .payloads = storage->payloads};
 	if (error)
 		*error = (gfx_meta_error_t){0};
 	for (;;) {
@@ -879,9 +892,9 @@ static void print_data_record(printer_t *pr, const gfx_meta_op_t *op, const gfx_
 		return;
 	}
 	memcpy(&d, cmd->bytes, sizeof(d));
-	const uint8_t *payload = cmd->bytes + sizeof(d);
-	if (d.size > cmd->header.byte_size - sizeof(d)) {
-		sb_puts(&pr->sb, "# data record size exceeds its record");
+	const uint8_t *payload = d.bytes;
+	if (!payload && d.size) {
+		sb_puts(&pr->sb, "# data record has no payload");
 		return;
 	}
 	int32_t elem = find_data_elem(pr->reg, stream, stream_size, d.id);

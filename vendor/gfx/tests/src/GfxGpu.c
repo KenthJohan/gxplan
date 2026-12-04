@@ -223,7 +223,7 @@ void GfxGpu_test_upload_batching(void)
 	test_assert(test_data_command_append(&stream, &upload_one, sizeof(upload_one), &upload_one.data_id, second, sizeof(second), GFX_OP_LL_BUFFER_UPLOAD) == GFX_OK);
 	copy_pass_count = submit_count = 0;
 	check(execute_stream(backend, &stream));
-	test_assert(copy_pass_count == 2 && submit_count == 2);
+	test_assert(copy_pass_count == 1 && submit_count == 1);
 	check_gpu_buffer(ctx, 1, second, sizeof(second));
 
 	stream.offset = 0;
@@ -386,7 +386,7 @@ void GfxGpu_test_tier1(void)
 	test_assert(last_vertex_count == 3 && last_first_vertex == 0);
 	test_assert(entries[in_pass_id].defined && entries[in_pass_id].size == sizeof(in_pass_data));
 	test_assert(map[0].input_offset == in_pass_offset && map[0].input_opcode == GFX_OP_LL_DATA);
-	test_assert(entries[in_pass_id].bytes == compiled.bytes + map[0].output_offset + sizeof(cmd_data_t));
+	test_assert(entries[in_pass_id].bytes == (const uint8_t *)&in_pass_data);
 	test_assert(memcmp(entries[in_pass_id].bytes, &in_pass_data, sizeof(in_pass_data)) == 0);
 
 	map[2].input_offset++;
@@ -419,7 +419,7 @@ void GfxGpu_test_transient(void)
 	uint32_t passes[1], draws[2];
 	gfx_tier1_workspace_t work = {
 		.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 2,
-		.scratch_buffer_id = 100, .scratch_data_id = 3
+		.scratch_buffer_id = 100
 	};
 	gfx_backend_sdlgpu_t *backend = make_backend();
 	test_assert(record_baseline_setup(&setup) == GFX_OK);
@@ -433,11 +433,14 @@ void GfxGpu_test_transient(void)
 		.pipeline_id = PIPELINE_ID, .vertex_data_id = 1, .vertex_stride = sizeof(vertex_t), .vertex_count = 3
 	};
 	gfx_cmd_header_t submit = {GFX_OP_HL_FRAME_SUBMIT_ALL, 0, sizeof(submit)};
+	uint8_t odd_vertices[3 * sizeof(vertex_t) + 1];
+	memcpy(odd_vertices, baseline_vertices + 3, 3 * sizeof(vertex_t));
+	odd_vertices[sizeof(odd_vertices) - 1] = 0x7f;
 	test_assert(gfx_cmd_push(&input, &pass) == GFX_OK);
-	test_assert(gfx_cmd_push_data(&input, 1, baseline_vertices, 3 * sizeof(vertex_t)) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 1, .size = 3 * sizeof(vertex_t), .bytes = baseline_vertices}) == GFX_OK);
 	uint32_t draw_offset = input.offset;
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
-	test_assert(gfx_cmd_push_data(&input, 2, baseline_vertices + 3, 3 * sizeof(vertex_t)) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 2, .size = sizeof(odd_vertices), .bytes = odd_vertices}) == GFX_OK);
 	draw.vertex_data_id = 2;
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
 	test_assert(gfx_cmd_push(&input, &submit) == GFX_OK);
@@ -605,7 +608,7 @@ static gfx_execution_result_t execute_transient_image(gfx_backend_sdlgpu_t *back
 	uint32_t passes[1], draws[2];
 	gfx_tier1_workspace_t work = {
 		.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 2,
-		.scratch_buffer_id = 100, .scratch_data_id = 3
+		.scratch_buffer_id = 100
 	};
 	gfx_source_map_entry_t map[24];
 	gfx_compiled_stream_t compiled;
@@ -619,8 +622,8 @@ static gfx_execution_result_t execute_transient_image(gfx_backend_sdlgpu_t *back
 	};
 	gfx_cmd_header_t submit = {GFX_OP_HL_FRAME_SUBMIT_ALL, 0, sizeof(submit)};
 	test_assert(gfx_cmd_push(&input, &pass) == GFX_OK);
-	test_assert(gfx_cmd_push_data(&input, 1, baseline_vertices, 3 * sizeof(vertex_t)) == GFX_OK);
-	test_assert(gfx_cmd_push_data(&input, 2, baseline_vertices + 3, 3 * sizeof(vertex_t)) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 1, .size = 3 * sizeof(vertex_t), .bytes = baseline_vertices}) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 2, .size = 3 * sizeof(vertex_t), .bytes = baseline_vertices + 3}) == GFX_OK);
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
 	draw.vertex_data_id = order > 0 ? 2 : 1;
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);

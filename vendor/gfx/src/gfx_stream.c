@@ -10,22 +10,7 @@ gfx_result_t gfx_cmd_push(gfx_bytebuf_t *stream, const void *command)
 	memcpy(&header, command, sizeof(header));
 	if (header.byte_size < sizeof(header) || (header.byte_size & 3u))
 		return GFX_ERROR_INVALID_COMMAND_SIZE;
-	if (header.opcode == GFX_OP_LL_DATA)
-		return GFX_ERROR_INVALID_ARGUMENT;
 	return gfx_bytebuf_append(stream, command, header.byte_size);
-}
-
-gfx_result_t gfx_cmd_push_data(gfx_bytebuf_t *stream, uint32_t id, const void *bytes, uint32_t size)
-{
-	if (!stream || (stream->offset & 3u) || !id || (!bytes && size))
-		return GFX_ERROR_INVALID_ARGUMENT;
-	uint32_t padding = (4u - (size & 3u)) & 3u;
-	if (size > UINT32_MAX - sizeof(cmd_data_t) - padding)
-		return GFX_ERROR_SIZE_OVERFLOW;
-	cmd_data_t data = {{GFX_OP_LL_DATA, 0, (uint32_t)sizeof(data) + size + padding}, id, size};
-	const uint8_t zero[3] = {0};
-	const gfx_bytebuf_span_t spans[] = {{&data, sizeof(data)}, {bytes, size}, {zero, padding}};
-	return gfx_bytebuf_appendv(stream, spans, 3);
 }
 
 gfx_cmd_iter_t gfx_cmd_iter(const void *bytes, uint32_t size)

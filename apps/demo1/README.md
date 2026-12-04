@@ -9,9 +9,10 @@ is closed.
 
 This demo uses the Tier 2 interface directly; `gfx` also provides a narrow
 Tier 1 compiler demonstrated by demo3. There is no SDL + OpenGL backend. Stream
-records are 4-byte padded, may be unaligned, and are read with `memcpy`.
-Variable data is defined by `GFX_OP_LL_DATA` records and referenced by
-stream-local IDs. The backend targets window swapchains only; offscreen render
+records are 4-byte aligned, may be unaligned, and are read with `memcpy`.
+Variable data is referenced by fixed-size `GFX_OP_LL_DATA` descriptors and
+stream-local IDs; payload memory remains caller-owned and must outlive
+execution and remain immutable while used. The backend targets window swapchains only; offscreen render
 targets are not implemented. These are the current implementation details, not
 the target described below.
 

@@ -26,8 +26,8 @@ An implementation MUST NOT claim support for an opcode unless it satisfies the s
 
 ## 3. Terms
 
-- **Record**: a fixed-size command, or a data definition followed by its bytes and padding, with a four-byte-aligned size.
-- **Stream**: zero or more serialized records with no unrecorded gaps.
+- **Record**: a fixed-size command or data descriptor with a four-byte-aligned size.
+- **Stream**: zero or more in-process command records with no unrecorded gaps.
 - **Tier 2**: executable low-level command stream.
 - **Tier 1**: validated high-level input that lowers into a Tier 2 stream.
 - **Frame**: a complete submission interval for one window.
@@ -38,7 +38,7 @@ An implementation MUST NOT claim support for an opcode unless it satisfies the s
 
 ## 4. Memory and caller ownership
 
-A gfx stream implementation MUST use caller-owned storage for recording unless explicitly stated otherwise.
+A gfx stream implementation MUST use caller-owned storage for recording unless explicitly stated otherwise. Data descriptors MAY contain process-local pointers to borrowed payloads; such streams are not portable serialized data.
 
 While an API call is using external input, output, payload, or compiled-stream storage, the caller MUST NOT mutate or overlap storage in conflict with the call's contract.
 
@@ -58,13 +58,18 @@ stream with no definitions or references. Validation clears the table, fills
 it in a single forward pass, and rejects duplicate or out-of-range definitions
 and undefined or forward references. Scratch is not a persistent data store.
 The stream and table MUST remain unchanged while the operation uses them;
-table entries MUST NOT be used after the operation returns or fails.
+table entries MUST NOT be used after the operation returns or fails. Payload
+memory referenced by a data descriptor MUST remain valid and immutable through
+the operation that consumes it, including compiled execution. Payload storage
+MUST be disjoint from the command stream, data table, compiler workspace, and
+compiled output storage.
 
-Data definitions are inert and MAY occur anywhere, including in passes. Each
-definition's flags MUST be zero and its exact length excludes padding. Consumers reference whole data
-records, which MAY be reused in the same stream. A data definition precedes
-every use. Validation of the completed stream MUST precede compilation or
-execution; successful preflight's table is reused during execution.
+Data definitions are fixed-size inert descriptors and MAY occur anywhere,
+including in passes. Each definition's flags MUST be zero; a nonzero length
+requires a non-NULL payload pointer. Consumers reference whole data records,
+which MAY be reused in the same stream. A data definition precedes every use.
+Validation of the completed stream MUST precede compilation or execution;
+successful preflight's table is reused during execution.
 
 All data-bearing consumer fields require a nonzero data ID, even when the data
 is empty. `LL_WINDOW_CREATE` references UTF-8 title bytes; `LL_BUFFER_UPLOAD`,
@@ -126,23 +131,15 @@ Every record MUST start with `gfx_cmd_header_t`:
 
 Each record's byte offset relative to the beginning of the stream and its total size MUST be multiples of four. The stream's base address and record addresses MAY be unaligned; implementations MUST NOT require aligned record pointers.
 
-For a known fixed layout, `byte_size` MUST equal:
+For every command and data descriptor, `byte_size` MUST equal its fixed layout
+size, which is four-byte aligned. Payload bytes are external to command records
+and are referenced by data descriptors. A data descriptor is a process-local
+view, not portable serialized data.
 
-```text
-aligned_size = (fixed_size + variable_payload_size + 3) & ~3
-aligned_size <= UINT32_MAX
-```
-
-The calculation MUST be performed without overflow. All commands except data
-definitions have exactly their fixed layout size. Data definitions contain the
-declared number of bytes and four-byte padding; padding bytes have no defined
-value. Callers MUST supply all declared data bytes: padding cannot prove whether
-the caller actually supplied a particular byte.
-
-For C-authored streams, `gfx_cmd_push` writes fixed commands using the
-caller-supplied header size; `gfx_cmd_push_data` writes data definitions with zero
-padding and an overflow-checked record size. Both append atomically and leave
-opcode-specific and stream lifecycle validation to the validators.
+For C-authored streams, `gfx_cmd_push` appends fixed commands and `cmd_data_t`
+descriptors. Data descriptors borrow their payload pointers without copying
+payload bytes. Both append atomically and leave opcode-specific and stream
+lifecycle validation to the validators.
 
 A record with an unrecognized opcode MUST fail structural validation with `GFX_ERROR_UNKNOWN_OPCODE` in Tier 2 validation.
 
@@ -314,17 +311,18 @@ support. Unknown Tier 1 opcodes remain unsupported.
 
 Tier 1 lowering MUST be a pure transformation with no backend calls.
 
-The ordered prefix is copied unchanged and interleaved data definitions are
+The ordered prefix is copied unchanged and interleaved data descriptors are
 copied before generated frames. For transient draws the caller reserves an
-unused nonzero buffer handle exclusively across submissions and an unused
-data ID within the stream. The compiler creates the buffer, packs the
-transient blobs into one data record, uploads it once, and destroys the
-buffer after all frames. These commands are omitted without transient draws.
-The compiler packs one copy of each draw's entire source blob in input draw
-order, even when multiple draws reference the same data ID; each copy is
-padded to four bytes. Its workspace supplies the reserved IDs. The generated
-data ID must be less than the supplied data-table capacity and must not be
-defined by input. Input commands must not use the reserved buffer handle.
+unused nonzero buffer handle exclusively across submissions. The compiler
+creates the buffer, emits one upload reference per transient draw at a
+compiler-computed destination offset, and destroys the buffer after all frames.
+These commands are omitted without transient draws. The compiler reserves one
+aligned destination region for each draw's entire source blob in input draw
+order, even when multiple draws reference the same data ID; the backend gathers
+the borrowed spans into mapped upload storage, adding up to three zero padding
+bytes where required for GPU upload alignment. The compiled command stream
+contains no copy of the payload bytes. Input commands must not use the reserved
+buffer handle.
 Transient bindings contain the packet's expected stride, which MUST match the
 pipeline stride at execution. The buffer binding offset selects the packed
 blob and the draw's first vertex remains local. Resource allocation or

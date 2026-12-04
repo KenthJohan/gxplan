@@ -61,8 +61,7 @@ typedef enum {
  *
  * When transient draws are present, scratch_buffer_id must be exclusively
  * reserved by the caller across all streams and supported by the backend.
- * scratch_data_id must be unused in the input and less than table capacity.
- * Both fields may be zero when there are no transient draws.
+ * It may be zero when there are no transient draws.
  */
 typedef struct {
 	uint32_t *passes;         ///< Aligned storage for pass offsets.
@@ -70,7 +69,6 @@ typedef struct {
 	uint32_t *draws;          ///< Aligned storage for draw offsets.
 	uint32_t draw_capacity;   ///< Number of draw offsets available.
 	gfx_handle_t scratch_buffer_id; ///< Exclusively reserved GPU buffer handle for transient draws.
-	uint32_t scratch_data_id; ///< Unused stream-local data ID for the packed transient payload.
 } gfx_tier1_workspace_t;
 
 /** Scratch array capacities required by a structurally framed input. */
@@ -135,8 +133,9 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
  * Input, output bytes, map, and their metadata must not overlap. Input must
  * remain unchanged until compilation returns. Output and map must remain
  * unchanged until execution and error handling complete. Transient source data
- * is copied once per draw into one generated upload; the compiler emits
- * scratch-buffer creation and destruction around the generated frames.
+ * is referenced by generated uploads at compiler-computed scratch-buffer
+ * offsets; payload bytes are not copied into the compiled command stream.
+ * Borrowed source memory must remain valid and immutable through execution.
  * Generated scratch records map to the earliest input transient draw.
  * Output storage must
  * be non-NULL. Compilation resets output before use. On failure,

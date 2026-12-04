@@ -178,34 +178,39 @@ void GfxValidator_test_stream_push(void)
 	cmd_window_create_t window = {.header = {GFX_OP_LL_WINDOW_CREATE, 7, sizeof(window)}};
 	test_assert(test_data_append(&stream, title, 3, &window.title_data_id) == GFX_OK);
 	test_assert(window.title_data_id == 1);
-	test_assert(stream.offset == sizeof(cmd_data_t) + 4);
+	test_assert(stream.offset == sizeof(cmd_data_t));
 	cmd_data_t data;
 	memcpy(&data, bytes, sizeof(data));
-	test_assert(data.header.byte_size == sizeof(data) + 4 && data.id == 1 && data.size == 3);
-	test_assert(memcmp(bytes + sizeof(data), title, 3) == 0 && bytes[sizeof(data) + 3] == 0);
+	test_assert(data.header.byte_size == sizeof(data) && data.id == 1 && data.size == 3);
+	test_assert(data.bytes == title && memcmp(data.bytes, title, 3) == 0);
 	test_assert(gfx_bytebuf_append(&stream, &window, sizeof(window)) == GFX_OK);
 	expect(bytes, stream.offset, GFX_OK, stream.offset, UINT16_MAX);
 }
 
 void GfxValidator_test_cmd_push(void)
 {
-	uint8_t storage[160];
+	uint8_t storage[320];
 	memset(storage, 0xa5, sizeof(storage));
 	gfx_bytebuf_t stream = {storage + 1, 0, sizeof(storage) - 1};
 	const uint8_t payload[] = {1, 2, 3, 4};
 	for (uint32_t size = 0; size <= sizeof(payload); size++) {
 		uint32_t start = stream.offset;
-		test_assert(gfx_cmd_push_data(&stream, size + 1, size ? payload : NULL, size) == GFX_OK);
-		uint32_t padded = (size + 3u) & ~3u;
-		test_assert(stream.offset == start + sizeof(cmd_data_t) + padded);
+		test_assert(gfx_cmd_push(&stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = size + 1, .size = size, .bytes = size ? payload : NULL}) == GFX_OK);
+		test_assert(stream.offset == start + sizeof(cmd_data_t));
 		cmd_data_t data;
 		memcpy(&data, stream.buf + start, sizeof(data));
 		test_assert(data.header.opcode == GFX_OP_LL_DATA && data.header.flags == 0);
-		test_assert(data.header.byte_size == sizeof(data) + padded && data.id == size + 1 && data.size == size);
-		test_assert(memcmp(stream.buf + start + sizeof(data), payload, size) == 0);
-		for (uint32_t i = size; i < padded; i++)
-			test_assert(stream.buf[start + sizeof(data) + i] == 0);
+		test_assert(data.header.byte_size == sizeof(data) && data.id == size + 1 && data.size == size);
+		test_assert(data.bytes == (size ? payload : NULL));
 	}
+	static uint8_t large_payload[500u * 1024u];
+	uint8_t reference_bytes[sizeof(cmd_data_t)];
+	gfx_bytebuf_t reference_stream = {reference_bytes, 0, sizeof(reference_bytes)};
+	test_assert(gfx_cmd_push(&reference_stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 99, .size = sizeof(large_payload), .bytes = large_payload}) == GFX_OK);
+	cmd_data_t large_reference;
+	memcpy(&large_reference, reference_bytes, sizeof(large_reference));
+	test_assert(reference_stream.offset == sizeof(cmd_data_t));
+	test_assert(large_reference.bytes == large_payload && large_reference.size == sizeof(large_payload));
 	gfx_cmd_header_t nop = {GFX_OP_LL_NOP, 0, sizeof(nop)};
 	test_assert(gfx_cmd_push(&stream, &nop) == GFX_OK);
 	test_assert(memcmp(stream.buf + stream.offset - sizeof(nop), &nop, sizeof(nop)) == 0);
@@ -245,12 +250,17 @@ void GfxValidator_test_cmd_push(void)
 	uint8_t before[sizeof(storage)];
 	memcpy(before, storage, sizeof(storage));
 	uint32_t offset = stream.offset;
-	test_assert(gfx_cmd_push_data(&stream, 0, payload, 1) == GFX_ERROR_INVALID_ARGUMENT);
-	test_assert(gfx_cmd_push_data(&stream, 6, NULL, 1) == GFX_ERROR_INVALID_ARGUMENT);
-	test_assert(gfx_cmd_push_data(&stream, 6, payload, UINT32_MAX) == GFX_ERROR_SIZE_OVERFLOW);
-	test_assert(gfx_cmd_push_data(&stream, 6, payload, UINT32_MAX - 16u) == GFX_ERROR_SIZE_OVERFLOW);
-	stream.capacity = stream.offset + sizeof(cmd_data_t) + 3;
-	test_assert(gfx_cmd_push_data(&stream, 6, payload, 4) == GFX_ERROR_CAPACITY_EXCEEDED);
+
+	uint8_t malformed_data_bytes[sizeof(cmd_data_t)];
+	gfx_bytebuf_t malformed_data_stream = {malformed_data_bytes, 0, sizeof(malformed_data_bytes)};
+	test_assert(gfx_cmd_push(&malformed_data_stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 0, .size = 1, .bytes = payload}) == GFX_OK);
+	test_assert(gfx_validate_stream(malformed_data_bytes, malformed_data_stream.offset, TEST_DATA_TABLE).code == GFX_ERROR_INVALID_HANDLE);
+	malformed_data_stream.offset = 0;
+	test_assert(gfx_cmd_push(&malformed_data_stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 1, .size = 1, .bytes = NULL}) == GFX_OK);
+	test_assert(gfx_validate_stream(malformed_data_bytes, malformed_data_stream.offset, TEST_DATA_TABLE).code == GFX_ERROR_INVALID_ARGUMENT);
+
+	stream.capacity = stream.offset + sizeof(cmd_data_t) - 1;
+	test_assert(gfx_cmd_push(&stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 6, .size = 4, .bytes = payload}) == GFX_ERROR_CAPACITY_EXCEEDED);
 	test_assert(gfx_cmd_push(NULL, &nop) == GFX_ERROR_INVALID_ARGUMENT);
 	test_assert(gfx_cmd_push(&stream, NULL) == GFX_ERROR_INVALID_ARGUMENT);
 	nop.byte_size = 0;
@@ -260,14 +270,15 @@ void GfxValidator_test_cmd_push(void)
 	nop.byte_size = sizeof(nop) + 1;
 	test_assert(gfx_cmd_push(&stream, &nop) == GFX_ERROR_INVALID_COMMAND_SIZE);
 	nop.byte_size = sizeof(nop);
-	cmd_data_t data = {.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(data)}};
-	test_assert(gfx_cmd_push(&stream, &data) == GFX_ERROR_INVALID_ARGUMENT);
+	cmd_data_t data = {.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(data)}, .id = 1};
+	uint8_t data_bytes[sizeof(data)];
+	gfx_bytebuf_t data_stream = {data_bytes, 0, sizeof(data_bytes)};
+	test_assert(gfx_cmd_push(&data_stream, &data) == GFX_OK);
 	stream.capacity = stream.offset;
 	test_assert(gfx_cmd_push(&stream, &nop) == GFX_ERROR_CAPACITY_EXCEEDED);
 	test_assert(stream.offset == offset && memcmp(storage, before, sizeof(storage)) == 0);
 	stream.offset++;
 	test_assert(gfx_cmd_push(&stream, &nop) == GFX_ERROR_INVALID_ARGUMENT);
-	test_assert(gfx_cmd_push_data(&stream, 6, payload, 1) == GFX_ERROR_INVALID_ARGUMENT);
 	test_assert(memcmp(storage, before, sizeof(storage)) == 0);
 }
 
@@ -301,18 +312,19 @@ void GfxValidator_test_stream_pushv(void)
 
 void GfxValidator_test_command_append_errors(void)
 {
-	uint8_t bytes[20] = {0};
-	gfx_bytebuf_t stream = {bytes, 0, sizeof(bytes)};
+	uint8_t bytes[64] = {0};
+	gfx_bytebuf_t stream = {bytes, 0, sizeof(cmd_data_t) - 1};
 	uint32_t id = 99;
 	test_assert(test_data_append(&stream, "abcde", 5, &id) == GFX_ERROR_CAPACITY_EXCEEDED);
 	test_assert(stream.offset == 0 && id == 99);
 	test_assert(test_data_append(&stream, NULL, 1, &id) == GFX_ERROR_INVALID_ARGUMENT);
 	test_assert(stream.offset == 0 && id == 99);
-	test_assert(test_data_append(&stream, "a", UINT32_MAX, &id) == GFX_ERROR_SIZE_OVERFLOW);
+	test_assert(test_data_append(&stream, (const void *)(uintptr_t)(UINTPTR_MAX - 1u), 4, &id) == GFX_ERROR_SIZE_OVERFLOW);
 	test_assert(stream.offset == 0 && id == 99);
+	stream.capacity = sizeof(bytes);
 	test_assert(test_data_append(&stream, "abc", 3, &id) == GFX_OK);
 	stream.offset = 0;
-	cmd_data_t max_id = {{GFX_OP_LL_DATA, 0, sizeof(max_id)}, UINT32_MAX, 0};
+	cmd_data_t max_id = {.header = {GFX_OP_LL_DATA, 0, sizeof(max_id)}, .id = UINT32_MAX};
 	test_assert(gfx_bytebuf_append(&stream, &max_id, sizeof(max_id)) == GFX_OK);
 	uint8_t before[sizeof(bytes)];
 	memcpy(before, bytes, sizeof(bytes));
@@ -321,6 +333,7 @@ void GfxValidator_test_command_append_errors(void)
 	test_assert(id == 99 && stream.offset == sizeof(max_id) && memcmp(before, bytes, sizeof(bytes)) == 0);
 	stream.offset = 0;
 	cmd_buffer_upload_t upload = {.header = {.flags = 7}};
+	stream.capacity = sizeof(cmd_data_t) + sizeof(upload) - 1;
 	test_assert(test_data_command_append(&stream, &upload, sizeof(upload), &upload.data_id, NULL, 0, GFX_OP_LL_BUFFER_UPLOAD) == GFX_ERROR_CAPACITY_EXCEEDED);
 	test_assert(stream.offset == sizeof(cmd_data_t) && upload.data_id == 1 && upload.header.flags == 7);
 	test_assert(upload.header.opcode == GFX_OP_LL_BUFFER_UPLOAD && upload.header.byte_size == sizeof(upload));
@@ -337,10 +350,17 @@ void GfxValidator_test_deferred_payload_sizes(void)
 	memcpy(&data, bytes, sizeof(data));
 	data.size = 5;
 	memcpy(bytes, &data, sizeof(data));
-	expect(bytes, stream.offset, GFX_ERROR_INVALID_PAYLOAD_SIZE, 0, GFX_OP_LL_DATA);
+	expect(bytes, stream.offset, GFX_OK, stream.offset, UINT16_MAX);
 	data.size = UINT32_MAX;
 	memcpy(bytes, &data, sizeof(data));
-	expect(bytes, stream.offset, GFX_ERROR_INVALID_PAYLOAD_SIZE, 0, GFX_OP_LL_DATA);
+	expect(bytes, stream.offset, GFX_OK, stream.offset, UINT16_MAX);
+	data.bytes = NULL;
+	memcpy(bytes, &data, sizeof(data));
+	expect(bytes, stream.offset, GFX_ERROR_INVALID_ARGUMENT, 0, GFX_OP_LL_DATA);
+	data.bytes = "abc";
+	data.header.byte_size += 4;
+	memcpy(bytes, &data, sizeof(data));
+	expect(bytes, stream.offset, GFX_ERROR_TRUNCATED_RECORD, 0, GFX_OP_LL_DATA);
 }
 
 void GfxValidator_test_payloads(void)
@@ -426,7 +446,7 @@ void GfxValidator_test_data_ids(void)
 	gfx_bytebuf_t stream = {bytes, 0, sizeof(bytes)};
 	gfx_data_entry_t entries[4] = {{0}};
 	gfx_data_table_t table = {entries, 4};
-	cmd_data_t data = {{GFX_OP_LL_DATA, 0, sizeof(data)}, 1, 0};
+	cmd_data_t data = {.header = {GFX_OP_LL_DATA, 0, sizeof(data)}, .id = 1};
 	cmd_buffer_upload_t upload = {.header = {GFX_OP_LL_BUFFER_UPLOAD, 0, sizeof(upload)}, .data_id = 1};
 	test_assert(gfx_bytebuf_append(&stream, &upload, sizeof(upload)) == GFX_OK);
 	test_assert(gfx_bytebuf_append(&stream, &data, sizeof(data)) == GFX_OK);
@@ -506,7 +526,7 @@ void GfxValidator_test_large_data_index(void)
 	gfx_data_entry_t entries[COUNT + 1];
 	gfx_data_table_t table = {entries, COUNT + 1};
 	gfx_bytebuf_t stream = {bytes, 0, sizeof(bytes)};
-	cmd_data_t data = {{GFX_OP_LL_DATA, 0, sizeof(data)}, 0, 0};
+	cmd_data_t data = {.header = {GFX_OP_LL_DATA, 0, sizeof(data)}};
 	for (uint32_t i = 1; i <= COUNT; i++) {
 		data.id = i;
 		test_assert(gfx_bytebuf_append(&stream, &data, sizeof(data)) == GFX_OK);
@@ -514,7 +534,7 @@ void GfxValidator_test_large_data_index(void)
 	cmd_buffer_upload_t upload = {.header = {GFX_OP_LL_BUFFER_UPLOAD, 0, sizeof(upload)}, .data_id = COUNT};
 	test_assert(gfx_bytebuf_append(&stream, &upload, sizeof(upload)) == GFX_OK);
 	test_assert(gfx_validate_stream(bytes, stream.offset, table).code == GFX_OK);
-	test_assert(entries[COUNT].defined && entries[COUNT].bytes == bytes + COUNT * sizeof(data));
+	test_assert(entries[COUNT].defined && entries[COUNT].bytes == NULL);
 	data.id = 1;
 	memcpy(bytes + (COUNT - 1) * sizeof(data), &data, sizeof(data));
 	gfx_validation_result_t result = gfx_validate_stream(bytes, stream.offset, table);

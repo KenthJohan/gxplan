@@ -12,18 +12,6 @@ static gfx_result_t array_bytes(uint32_t count, size_t element, size_t *bytes)
 	return GFX_OK;
 }
 
-gfx_result_t gfx_tier1_ranges_disjoint(const void *a, size_t a_size, const void *b, size_t b_size)
-{
-	if (!a_size || !b_size)
-		return GFX_OK;
-	if (!a || !b)
-		return GFX_ERROR_INVALID_ARGUMENT;
-	uintptr_t first = (uintptr_t)a, second = (uintptr_t)b;
-	if (a_size > UINTPTR_MAX - first || b_size > UINTPTR_MAX - second)
-		return GFX_ERROR_SIZE_OVERFLOW;
-	return first < second + b_size && second < first + a_size ? GFX_ERROR_INVALID_ARGUMENT : GFX_OK;
-}
-
 gfx_result_t gfx_tier1_workspace_disjoint(gfx_tier1_workspace_t workspace, const void *ptr, size_t size)
 {
 	size_t passes, draws;
@@ -33,8 +21,8 @@ gfx_result_t gfx_tier1_workspace_disjoint(gfx_tier1_workspace_t workspace, const
 	code = array_bytes(workspace.draw_capacity, sizeof(*workspace.draws), &draws);
 	if (code != GFX_OK)
 		return code;
-	code = gfx_tier1_ranges_disjoint(workspace.passes, passes, ptr, size);
-	return code != GFX_OK ? code : gfx_tier1_ranges_disjoint(workspace.draws, draws, ptr, size);
+	code = gfx_ranges_disjoint(workspace.passes, passes, ptr, size);
+	return code != GFX_OK ? code : gfx_ranges_disjoint(workspace.draws, draws, ptr, size);
 }
 
 gfx_result_t gfx_tier1_workspace_check(gfx_tier1_workspace_t workspace, const void *input, uint32_t size, gfx_data_table_t table)
@@ -54,10 +42,10 @@ gfx_result_t gfx_tier1_workspace_check(gfx_tier1_workspace_t workspace, const vo
 	code = array_bytes(table.capacity, sizeof(*table.entries), &entries);
 	if (code != GFX_OK)
 		return code;
-	code = gfx_tier1_ranges_disjoint(input, size, table.entries, entries);
+	code = gfx_ranges_disjoint(input, size, table.entries, entries);
 	if (code != GFX_OK)
 		return code;
-	code = gfx_tier1_ranges_disjoint(workspace.passes, passes, workspace.draws, draws);
+	code = gfx_ranges_disjoint(workspace.passes, passes, workspace.draws, draws);
 	if (code != GFX_OK)
 		return code;
 	code = gfx_tier1_workspace_disjoint(workspace, input, size);
@@ -198,6 +186,17 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
 			code = gfx_data_record_validate(table, cmd.header.opcode, cmd.bytes);
 			if (code != GFX_OK)
 				return result(code, cmd.offset, cmd.header.opcode);
+			if (cmd.header.opcode == GFX_OP_LL_DATA) {
+				cmd_data_t data;
+				memcpy(&data, cmd.bytes, sizeof(data));
+				code = gfx_ranges_disjoint(data.bytes, data.size, input, size);
+				if (code == GFX_OK)
+					code = gfx_ranges_disjoint(data.bytes, data.size, table.entries, (size_t)table.capacity * sizeof(*table.entries));
+				if (code == GFX_OK)
+					code = gfx_tier1_workspace_disjoint(workspace, data.bytes, data.size);
+				if (code != GFX_OK)
+					return result(code, cmd.offset, cmd.header.opcode);
+			}
 		}
 	}
 	if (iter.result.code != GFX_OK)
@@ -205,11 +204,7 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
 	if (!submitted)
 		return result(GFX_ERROR_INVALID_ORDER, size, UINT16_MAX);
 	if (transient) {
-		if (!workspace.scratch_buffer_id || !workspace.scratch_data_id)
-			return result(GFX_ERROR_INVALID_HANDLE, size, UINT16_MAX);
-		if (workspace.scratch_data_id >= table.capacity)
-			return result(GFX_ERROR_CAPACITY_EXCEEDED, size, UINT16_MAX);
-		if (table.entries[workspace.scratch_data_id].defined)
+		if (!workspace.scratch_buffer_id)
 			return result(GFX_ERROR_INVALID_HANDLE, size, UINT16_MAX);
 		gfx_cmd_iter_t check_iter = gfx_cmd_iter(input, size);
 		gfx_cmd_view_t check_cmd;

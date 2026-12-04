@@ -30,7 +30,8 @@ extern "C" {
  *
  * Handles are integers or $symbols; each handle namespace numbers its symbols
  * from one in order of first use. A data field accepts a data ID, a $symbol, or
- * an inline payload that is emitted as a data record ahead of the command:
+ * an inline payload that is stored in caller-owned payload storage and
+ * referenced by a fixed-size data descriptor ahead of the command:
  * "string", hex("0a ff"), file("path"), or [{...} ...] for typed elements.
  * A data record can also be written on its own, in any order:
  *
@@ -113,7 +114,7 @@ typedef struct {
 typedef struct {
 	uint16_t    opcode; ///< Command opcode.
 	const char *name; ///< Text command name.
-	int32_t     type; ///< Index of the record struct, or -1 for variable-size data records.
+	int32_t     type; ///< Index of the record struct, or -1 for data descriptors.
 } gfx_meta_op_t;
 
 /** Caller-owned registry. Fill the storage pointers and capacities, then
@@ -157,8 +158,8 @@ gfx_result_t gfx_meta_register_enum(gfx_meta_registry_t *reg, const gfx_meta_enu
 gfx_result_t gfx_meta_register_struct(gfx_meta_registry_t *reg, const gfx_meta_struct_t *desc);
 
 /** Bind an opcode and text name to a struct that begins with a "header" field.
- * A NULL struct_name registers a variable-size command that the codec handles
- * itself (GFX_OP_LL_DATA). Opcodes and names must be unique.
+ * A NULL struct_name registers a data descriptor handled by the codec
+ * (GFX_OP_LL_DATA). Opcodes and names must be unique.
  */
 gfx_result_t gfx_meta_register_op(gfx_meta_registry_t *reg, uint16_t opcode, const char *name, const char *struct_name);
 
@@ -197,10 +198,13 @@ typedef struct {
 	uint32_t    id;
 } gfx_meta_symbol_t;
 
-/** Caller-owned storage for one parse. */
+/** Caller-owned storage for one parse and its borrowed payloads. */
 typedef struct {
-	void              *scratch; ///< Record and payload workspace, 8-byte aligned.
+	void              *scratch; ///< Temporary record workspace, 8-byte aligned.
 	uint32_t           scratch_bytes; ///< Size of scratch.
+	void              *payloads; ///< Persistent payload storage referenced by output descriptors.
+	uint32_t           payload_capacity; ///< Size of payload storage.
+	uint32_t           payload_used; ///< Output: bytes consumed by payloads.
 	gfx_meta_symbol_t *symbols; ///< Symbol table.
 	uint32_t           symbol_capacity; ///< Number of symbols.
 	gfx_meta_line_t   *lines; ///< Optional offset-to-line map; may be NULL.
@@ -210,7 +214,9 @@ typedef struct {
 
 /** Parse text into a command stream appended to stream.
  *
- * Fields that are not written stay zero. Nothing is validated beyond syntax,
+ * Fields that are not written stay zero. Inline payloads are copied to
+ * caller-owned payload storage and referenced by the output stream; that
+ * storage must remain valid and immutable through execution. Nothing is validated beyond syntax,
  * ranges and names; run gfx_validate_stream() or gfx_tier1_validate() on the
  * result and map failures back with gfx_meta_line_for_offset().
  * @param error Optional; set on GFX_ERROR_PARSE.

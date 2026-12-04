@@ -31,7 +31,9 @@ gfx_backend_sdlgpu_t *gfx_backend_sdlgpu_create(const char **error);
  */
 gfx_execution_result_t gfx_backend_sdlgpu_execute(gfx_backend_sdlgpu_t *backend, const void *stream, uint32_t size, gfx_data_table_t table);
 
-/** Validate and execute a compiled stream and map failures to Tier 1 input. */
+/** Validate and execute a compiled stream and map failures to Tier 1 input.
+ * Borrowed payload memory must remain valid and immutable until this returns.
+ */
 gfx_compiled_execution_result_t gfx_backend_sdlgpu_execute_compiled(gfx_backend_sdlgpu_t *backend, const gfx_compiled_stream_t *compiled, gfx_data_table_t table);
 
 /** Destroy the backend and its resources. NULL is accepted. */

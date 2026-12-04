@@ -44,10 +44,10 @@ static const vertex_t vertices[] = {
 
 static gfx_result_t record_setup(gfx_bytebuf_t *stream)
 {
-	const char              title1[] = "Window 1: red then blue";
-	const char              title2[] = "Window 2: green";
-	const char              entry[]  = "main";
-	const gfx_vertex_attr_t attrs[]  = {
+	static const char       title1[] = "Window 1: red then blue";
+	static const char       title2[] = "Window 2: green";
+	static const char       entry[]  = "main";
+	static const gfx_vertex_attr_t attrs[] = {
     {.location = 0, .format = GFX_ATTR_FLOAT2, .offset = offsetof(vertex_t, position)},
     {.location = 1, .format = GFX_ATTR_FLOAT3, .offset = offsetof(vertex_t, color)}};
 	cmd_window_create_t window = {
@@ -63,8 +63,8 @@ static gfx_result_t record_setup(gfx_bytebuf_t *stream)
 	cmd_pipeline_create_t pipeline = {
 	.header = {GFX_OP_LL_PIPELINE_CREATE, 0, sizeof(pipeline)}, .pipeline_id = PIPELINE_ONE, .vs_id = VERTEX_SHADER, .fs_id = FRAGMENT_SHADER, .target_window_id = WINDOW_ONE, .vertex_stride = sizeof(vertex_t), .attr_count = 2, .topology = GFX_TOPOLOGY_TRIANGLES, .cull_mode = GFX_CULL_NONE, .depth_test = GFX_DEPTH_OFF, .blend_mode = GFX_BLEND_OPAQUE, .attrs_data_id = ATTRIBUTES};
 	gfx_result_t result;
-	if ((result = gfx_cmd_push_data(stream, TITLE_ONE, title1, sizeof(title1) - 1)) != GFX_OK ||
-	    (result = gfx_cmd_push_data(stream, TITLE_TWO, title2, sizeof(title2) - 1)) != GFX_OK ||
+	if ((result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = TITLE_ONE, .size = sizeof(title1) - 1, .bytes = title1})) != GFX_OK ||
+	    (result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = TITLE_TWO, .size = sizeof(title2) - 1, .bytes = title2})) != GFX_OK ||
 	    (result = gfx_cmd_push(stream, &window)) != GFX_OK)
 		return result;
 	window.window_id        = WINDOW_TWO;
@@ -72,14 +72,14 @@ static gfx_result_t record_setup(gfx_bytebuf_t *stream)
 	window.title_data_id    = TITLE_TWO;
 	if ((result = gfx_cmd_push(stream, &window)) != GFX_OK ||
 	    (result = gfx_cmd_push(stream, &buffer)) != GFX_OK ||
-	    (result = gfx_cmd_push_data(stream, VERTEX_DATA, vertices, sizeof(vertices))) != GFX_OK ||
+	    (result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = VERTEX_DATA, .size = sizeof(vertices), .bytes = vertices})) != GFX_OK ||
 	    (result = gfx_cmd_push(stream, &upload)) != GFX_OK ||
-	    (result = gfx_cmd_push_data(stream, VS_CODE, triangle_vertex_spv, triangle_vertex_spv_len)) != GFX_OK ||
-	    (result = gfx_cmd_push_data(stream, FS_CODE, triangle_fragment_spv, triangle_fragment_spv_len)) != GFX_OK ||
-	    (result = gfx_cmd_push_data(stream, ENTRYPOINT, entry, sizeof(entry) - 1)) != GFX_OK ||
+	    (result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = VS_CODE, .size = triangle_vertex_spv_len, .bytes = triangle_vertex_spv})) != GFX_OK ||
+	    (result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = FS_CODE, .size = triangle_fragment_spv_len, .bytes = triangle_fragment_spv})) != GFX_OK ||
+	    (result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = ENTRYPOINT, .size = sizeof(entry) - 1, .bytes = entry})) != GFX_OK ||
 	    (result = gfx_cmd_push(stream, &vs)) != GFX_OK ||
 	    (result = gfx_cmd_push(stream, &fs)) != GFX_OK ||
-	    (result = gfx_cmd_push_data(stream, ATTRIBUTES, attrs, sizeof(attrs))) != GFX_OK ||
+	    (result = gfx_cmd_push(stream, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = ATTRIBUTES, .size = sizeof(attrs), .bytes = attrs})) != GFX_OK ||
 	    (result = gfx_cmd_push(stream, &pipeline)) != GFX_OK)
 		return result;
 	pipeline.pipeline_id      = PIPELINE_TWO;

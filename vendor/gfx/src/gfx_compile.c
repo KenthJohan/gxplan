@@ -101,7 +101,7 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 		};
 		for (size_t i = 0; i < sizeof(regions) / sizeof(regions[0]); i++) {
 			for (size_t j = i + 1; j < sizeof(regions) / sizeof(regions[0]); j++) {
-				check = gfx_tier1_ranges_disjoint(regions[i].ptr, regions[i].size, regions[j].ptr, regions[j].size);
+				check = gfx_ranges_disjoint(regions[i].ptr, regions[i].size, regions[j].ptr, regions[j].size);
 				if (check != GFX_OK)
 					return compile_result(check, 0, UINT16_MAX);
 			}
@@ -118,6 +118,19 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 	gfx_validation_result_t validation = gfx_tier1_validate(input, size, table, workspace);
 	if (validation.code != GFX_OK)
 		return validation;
+	for (uint32_t i = 1; i < table.capacity; i++) {
+		if (!table.entries[i].defined)
+			continue;
+		check = gfx_ranges_disjoint(table.entries[i].bytes, table.entries[i].size, output, sizeof(*output));
+		if (check == GFX_OK)
+			check = gfx_ranges_disjoint(table.entries[i].bytes, table.entries[i].size, output->buf, output->capacity);
+		if (check == GFX_OK)
+			check = gfx_ranges_disjoint(table.entries[i].bytes, table.entries[i].size, compiled, sizeof(*compiled));
+		if (check == GFX_OK)
+			check = gfx_ranges_disjoint(table.entries[i].bytes, table.entries[i].size, map, (size_t)map_capacity * sizeof(*map));
+		if (check != GFX_OK)
+			return compile_result(check, 0, UINT16_MAX);
+	}
 
 	gfx_tier1_workspace_size_t required;
 	validation = gfx_tier1_workspace_size(input, size, &required);
@@ -132,7 +145,7 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 			if (transient_origin == UINT32_MAX)
 				transient_origin = workspace.draws[i];
 			packed_size += ((uint64_t)table.entries[draw.vertex_data_id].size + 3u) & ~(uint64_t)3u;
-			if (packed_size > UINT32_MAX - sizeof(cmd_data_t))
+			if (packed_size > UINT32_MAX)
 				return compile_result(GFX_ERROR_SIZE_OVERFLOW, workspace.draws[i], GFX_OP_HL_DRAW_PACKET);
 		}
 	}
@@ -170,29 +183,20 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 		.buffer_id   = workspace.scratch_buffer_id,
 		.size_bytes  = (uint32_t)packed_size,
 		.usage_flags = GFX_BUFFER_VERTEX};
-		cmd_data_t data = {
-		.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(data) + (uint32_t)packed_size},
-		.id     = workspace.scratch_data_id,
-		.size   = (uint32_t)packed_size};
-		cmd_buffer_upload_t upload = {
-		.header    = {.opcode = GFX_OP_LL_BUFFER_UPLOAD, .byte_size = sizeof(upload)},
-		.buffer_id = workspace.scratch_buffer_id,
-		.data_id   = workspace.scratch_data_id};
 		gfx_result_t code = emit(output, map, map_capacity, &count, transient_origin, GFX_OP_HL_DRAW_PACKET, &create, sizeof(create));
-		if (code == GFX_OK)
-			code = emit(output, map, map_capacity, &count, transient_origin, GFX_OP_HL_DRAW_PACKET, &data, sizeof(data));
-		const uint8_t padding[3] = {0};
 		for (uint32_t i = 0; code == GFX_OK && i < required.draws; i++) {
 			gfx_hl_draw_packet_t draw = read_draw(bytes, workspace.draws[i]);
 			if (!draw.vertex_data_id)
 				continue;
-			gfx_data_entry_t entry = table.entries[draw.vertex_data_id];
-			code                   = gfx_bytebuf_append(output, entry.bytes, entry.size);
-			if (code == GFX_OK)
-				code = gfx_bytebuf_append(output, padding, (4u - (entry.size & 3u)) & 3u);
+			cmd_buffer_upload_t upload = {
+				.header = {.opcode = GFX_OP_LL_BUFFER_UPLOAD, .byte_size = sizeof(upload)},
+				.buffer_id = workspace.scratch_buffer_id,
+				.dst_offset = packed_offset(bytes, size, workspace.draws[i], table),
+				.data_id = draw.vertex_data_id,
+				.size_bytes = (uint32_t)(((uint64_t)table.entries[draw.vertex_data_id].size + 3u) & ~(uint64_t)3u)
+			};
+			code = emit(output, map, map_capacity, &count, workspace.draws[i], GFX_OP_HL_DRAW_PACKET, &upload, sizeof(upload));
 		}
-		if (code == GFX_OK)
-			code = emit(output, map, map_capacity, &count, transient_origin, GFX_OP_HL_DRAW_PACKET, &upload, sizeof(upload));
 		if (code != GFX_OK) {
 			output->offset = 0;
 			return compile_result(code, transient_origin, GFX_OP_HL_DRAW_PACKET);
