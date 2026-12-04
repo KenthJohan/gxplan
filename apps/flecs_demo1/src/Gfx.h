@@ -1,0 +1,17 @@
+#pragma once
+#include <flecs.h>
+
+typedef struct
+{
+	int32_t id;
+} Window;
+
+typedef struct
+{
+	int dummy;
+} DrawTriangle;
+
+extern ECS_COMPONENT_DECLARE(Window);
+extern ECS_COMPONENT_DECLARE(DrawTriangle);
+
+void GfxImport(ecs_world_t *world);
