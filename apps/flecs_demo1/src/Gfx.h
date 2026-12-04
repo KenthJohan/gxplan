@@ -8,6 +8,11 @@ typedef struct
 
 typedef struct
 {
+	int32_t id;
+} Pass;
+
+typedef struct
+{
 	int dummy;
 } DrawTriangle;
 
