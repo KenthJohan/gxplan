@@ -686,16 +686,27 @@ static uint64_t read_uint(const uint8_t *p, uint32_t size)
 	return b32;
 }
 
-static void print_value_begin(printer_t *pr)
+static void print_color_begin(printer_t *pr, uint32_t color)
 {
 	if (pr->flags & GFX_META_PRINT_COLOR)
-		sb_puts(&pr->sb, "\x1b[36m");
+		sb_printf(&pr->sb, "\x1b[%um", color);
 }
 
-static void print_value_end(printer_t *pr)
+static void print_color_end(printer_t *pr)
 {
 	if (pr->flags & GFX_META_PRINT_COLOR)
 		sb_puts(&pr->sb, "\x1b[0m");
+}
+
+static void print_number_begin(printer_t *pr)
+{
+	if (pr->flags & GFX_META_PRINT_COLOR)
+		sb_puts(&pr->sb, "\x1b[38;2;181;206;168m");
+}
+
+static void print_enum_begin(printer_t *pr)
+{
+	print_color_begin(pr, 33);
 }
 
 static void print_enum(sb_t *sb, const gfx_meta_enum_t *en, uint32_t value)
@@ -759,37 +770,37 @@ static void print_body(printer_t *pr, const gfx_meta_pop_t *op, const uint8_t *b
 		break;
 	case GFX_META_POP_INT: {
 		uint64_t v = read_uint(base + op->off, op->size);
-		print_value_begin(pr);
+		print_number_begin(pr);
 		if (op->is_signed)
 			sb_printf(sb, "%d", (int32_t)v);
 		else
 			sb_printf(sb, "%llu", (unsigned long long)v);
-		print_value_end(pr);
+		print_color_end(pr);
 		break; }
 	case GFX_META_POP_F32: {
 		float f;
 		memcpy(&f, base + op->off, sizeof(f));
-		print_value_begin(pr);
+		print_number_begin(pr);
 		sb_printf(sb, "%.9g", (double)f);
-		print_value_end(pr);
+		print_color_end(pr);
 		break; }
 	case GFX_META_POP_ENUM:
-		print_value_begin(pr);
+		print_enum_begin(pr);
 		print_enum(sb, op->ref, (uint32_t)read_uint(base + op->off, op->size));
-		print_value_end(pr);
+		print_color_end(pr);
 		break;
 	case GFX_META_POP_HANDLE:
-		print_value_begin(pr);
+		print_number_begin(pr);
 		sb_printf(sb, "%u", (uint32_t)read_uint(base + op->off, 4));
-		print_value_end(pr);
+		print_color_end(pr);
 		break;
 	case GFX_META_POP_DATA: {
 		uint32_t id = (uint32_t)read_uint(base + op->off, 4);
 		if (pr->collect && id == pr->want_id && op->a && pr->found < 0)
 			pr->found = (int32_t)op->a - 1;
-		print_value_begin(pr);
+		print_number_begin(pr);
 		sb_printf(sb, "%u", id);
-		print_value_end(pr);
+		print_color_end(pr);
 		break; }
 	}
 }
@@ -802,8 +813,11 @@ static void print_struct(printer_t *pr, const gfx_meta_pop_t *blk, const uint8_t
 		const gfx_meta_pop_t *key = &blk[1 + k];
 		if (braced ? k : 1)
 			sb_puts(&pr->sb, " ");
+		if (pr->flags & GFX_META_PRINT_COLOR)
+			sb_puts(&pr->sb, "\x1b[38;2;160;160;160m");
 		sb_puts(&pr->sb, key->name);
 		sb_puts(&pr->sb, "=");
+		print_color_end(pr);
 		print_body(pr, blk + key->a, base);
 	}
 	if (braced)
@@ -836,6 +850,7 @@ static bool printable(const uint8_t *p, uint32_t n)
 static void print_bytes(printer_t *pr, const uint8_t *p, uint32_t n)
 {
 	sb_t *sb = &pr->sb;
+	print_color_begin(pr, 32);
 	if (printable(p, n)) {
 		sb_puts(sb, "\"");
 		for (uint32_t i = 0; i < n; i++) {
@@ -852,6 +867,7 @@ static void print_bytes(printer_t *pr, const uint8_t *p, uint32_t n)
 			sb_printf(sb, i ? " %02x" : "%02x", p[i]);
 		sb_puts(sb, "\")");
 	}
+	print_color_end(pr);
 }
 
 static void print_data_record(printer_t *pr, const gfx_meta_op_t *op, const gfx_cmd_view_t *cmd,
@@ -871,9 +887,7 @@ static void print_data_record(printer_t *pr, const gfx_meta_op_t *op, const gfx_
 	int32_t elem = find_data_elem(pr->reg, stream, stream_size, d.id);
 	print_opname(pr, op);
 	sb_puts(&pr->sb, " ");
-	print_value_begin(pr);
 	sb_printf(&pr->sb, "%u", d.id);
-	print_value_end(pr);
 	sb_puts(&pr->sb, " ");
 	if (elem >= 0 && pr->reg->types[elem].size && d.size % pr->reg->types[elem].size == 0) {
 		const gfx_meta_type_t *t = &pr->reg->types[elem];
@@ -887,9 +901,7 @@ static void print_data_record(printer_t *pr, const gfx_meta_op_t *op, const gfx_
 		}
 		sb_puts(&pr->sb, d.size && (pr->flags & GFX_META_PRINT_NESTED_NEWLINES) ? "\n]" : "]");
 	} else {
-		print_value_begin(pr);
 		print_bytes(pr, payload, d.size);
-		print_value_end(pr);
 	}
 }
 

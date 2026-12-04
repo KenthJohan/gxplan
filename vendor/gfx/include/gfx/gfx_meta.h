@@ -226,7 +226,7 @@ typedef enum {
 	GFX_META_PRINT_FULL = 0, ///< Print every data byte so output parses back.
 	GFX_META_PRINT_ABBREVIATE = 1 << 0, ///< Replace large untyped data with its size; output no longer parses.
 	GFX_META_PRINT_COMMENTS = 1 << 1, ///< Add record offsets and compiled-stream source-map comments.
-	GFX_META_PRINT_COLOR = 1 << 2, ///< Color values and opcode names with ANSI escapes; output is for display, not parsing.
+	GFX_META_PRINT_COLOR = 1 << 2, ///< Color opcode names, field names, enum names, numeric values and data payloads; output is for display, not parsing.
 	GFX_META_PRINT_PAD_OPNAMES = 1 << 3, ///< Pad opcode names to the widest registered name.
 	GFX_META_PRINT_NESTED_NEWLINES = 1 << 4 ///< Put typed data struct elements on separate lines.
 } gfx_meta_print_flags_t;

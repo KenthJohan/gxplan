@@ -112,7 +112,7 @@ void GfxMeta_test_nested_structs(void)
 	test_assert(cmd.corners[1].pos.x == 7 && cmd.corners[1].pos.y == 6);
 	test_assert(cmd.corners[1].color[0] == 3 && cmd.corners[1].color[2] == 5);
 
-	char printed[512];
+	char printed[2048];
 	uint32_t n;
 	test_assert(gfx_meta_print(&reg, bytes, out.offset, 0, printed, sizeof(printed), &n) == GFX_OK);
 	test_assert(!strcmp(printed,
@@ -120,8 +120,8 @@ void GfxMeta_test_nested_structs(void)
 	test_assert(n == strlen(printed));
 	test_assert(gfx_meta_print(&reg, bytes, out.offset, GFX_META_PRINT_COLOR, printed, sizeof(printed), &n) == GFX_OK);
 	test_assert(!strcmp(printed,
-		"\x1b[38;2;255;1;0mdemo\x1b[0m id=\x1b[36m7\x1b[0m corners=[{pos={x=\x1b[36m1\x1b[0m y=\x1b[36m-2.5\x1b[0m} color=[\x1b[36m0\x1b[0m \x1b[36m0.5\x1b[0m \x1b[36m1\x1b[0m]} "
-		"{pos={x=\x1b[36m7\x1b[0m y=\x1b[36m6\x1b[0m} color=[\x1b[36m3\x1b[0m \x1b[36m4\x1b[0m \x1b[36m5\x1b[0m]}]\n"));
+		"\x1b[38;2;255;1;0mdemo\x1b[0m \x1b[38;2;160;160;160mid=\x1b[0m\x1b[38;2;181;206;168m7\x1b[0m \x1b[38;2;160;160;160mcorners=\x1b[0m[{\x1b[38;2;160;160;160mpos=\x1b[0m{\x1b[38;2;160;160;160mx=\x1b[0m\x1b[38;2;181;206;168m1\x1b[0m \x1b[38;2;160;160;160my=\x1b[0m\x1b[38;2;181;206;168m-2.5\x1b[0m} \x1b[38;2;160;160;160mcolor=\x1b[0m[\x1b[38;2;181;206;168m0\x1b[0m \x1b[38;2;181;206;168m0.5\x1b[0m \x1b[38;2;181;206;168m1\x1b[0m]} "
+		"{\x1b[38;2;160;160;160mpos=\x1b[0m{\x1b[38;2;160;160;160mx=\x1b[0m\x1b[38;2;181;206;168m7\x1b[0m \x1b[38;2;160;160;160my=\x1b[0m\x1b[38;2;181;206;168m6\x1b[0m} \x1b[38;2;160;160;160mcolor=\x1b[0m[\x1b[38;2;181;206;168m3\x1b[0m \x1b[38;2;181;206;168m4\x1b[0m \x1b[38;2;181;206;168m5\x1b[0m]}]\n"));
 	test_assert(n == strlen(printed));
 	test_assert(gfx_meta_print(&reg, bytes, out.offset, GFX_META_PRINT_COMMENTS, printed, sizeof(printed), NULL) == GFX_OK);
 	test_assert(!strcmp(printed,
@@ -276,6 +276,10 @@ void GfxMeta_test_round_trip(void)
 	test_assert(a.offset == b.offset && !memcmp(first, second, a.offset));
 	test_assert(gfx_meta_print(&reg, second, b.offset, 0, again, sizeof(again), NULL) == GFX_OK);
 	test_assert(!strcmp(text, again));
+	test_assert(gfx_meta_print(&reg, first, a.offset, GFX_META_PRINT_COLOR, again, sizeof(again), NULL) == GFX_OK);
+	test_assert(strstr(again, "\x1b[38;2;160;160;160mstage=\x1b[0m\x1b[33mVERTEX\x1b[0m") != NULL);
+	test_assert(strstr(again, "\x1b[38;2;160;160;160mwidth=\x1b[0m\x1b[38;2;181;206;168m640\x1b[0m") != NULL);
+	test_assert(strstr(again, "\x1b[32m\"main\"\x1b[0m") != NULL);
 
 	test_assert(gfx_meta_print(&reg, first, a.offset, GFX_META_PRINT_COMMENTS, again, sizeof(again), NULL) == GFX_OK);
 	test_assert(parse_text(&reg, again, &b, &err, NULL, NULL) == GFX_OK);
