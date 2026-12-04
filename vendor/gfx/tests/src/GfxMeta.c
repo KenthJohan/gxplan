@@ -120,7 +120,7 @@ void GfxMeta_test_nested_structs(void)
 	test_assert(n == strlen(printed));
 	test_assert(gfx_meta_print(&reg, bytes, out.offset, GFX_META_PRINT_COLOR, printed, sizeof(printed), &n) == GFX_OK);
 	test_assert(!strcmp(printed,
-		"demo id=\x1b[36m7\x1b[0m corners=[{pos={x=\x1b[36m1\x1b[0m y=\x1b[36m-2.5\x1b[0m} color=[\x1b[36m0\x1b[0m \x1b[36m0.5\x1b[0m \x1b[36m1\x1b[0m]} "
+		"\x1b[38;2;255;1;0mdemo\x1b[0m id=\x1b[36m7\x1b[0m corners=[{pos={x=\x1b[36m1\x1b[0m y=\x1b[36m-2.5\x1b[0m} color=[\x1b[36m0\x1b[0m \x1b[36m0.5\x1b[0m \x1b[36m1\x1b[0m]} "
 		"{pos={x=\x1b[36m7\x1b[0m y=\x1b[36m6\x1b[0m} color=[\x1b[36m3\x1b[0m \x1b[36m4\x1b[0m \x1b[36m5\x1b[0m]}]\n"));
 	test_assert(n == strlen(printed));
 	test_assert(gfx_meta_print(&reg, bytes, out.offset, GFX_META_PRINT_COMMENTS, printed, sizeof(printed), NULL) == GFX_OK);
@@ -129,6 +129,16 @@ void GfxMeta_test_nested_structs(void)
 		"demo id=7 corners=[{pos={x=1 y=-2.5} color=[0 0.5 1]} {pos={x=7 y=6} color=[3 4 5]}]\n"));
 	test_assert(gfx_meta_print(&reg, bytes, out.offset, 0, printed, 10, &n) == GFX_ERROR_CAPACITY_EXCEEDED);
 	test_assert(strlen(printed) == 9 && n > 9);
+	test_assert(gfx_meta_register_op(&reg, 0x91, "demo_alt", "demo") == GFX_OK);
+	demo_cmd_t second = cmd;
+	second.header.opcode = 0x91;
+	uint8_t colored_stream[sizeof(cmd) * 2];
+	memcpy(colored_stream, &cmd, sizeof(cmd));
+	memcpy(colored_stream + sizeof(cmd), &second, sizeof(second));
+	test_assert(gfx_meta_print(&reg, colored_stream, sizeof(colored_stream), GFX_META_PRINT_COLOR,
+	                           printed, sizeof(printed), NULL) == GFX_OK);
+	test_assert(strstr(printed, "\x1b[38;2;255;1;0mdemo\x1b[0m") != NULL);
+	test_assert(strstr(printed, "\x1b[38;2;157;56;98mdemo_alt\x1b[0m") != NULL);
 }
 
 void GfxMeta_test_descriptor_errors(void)

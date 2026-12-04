@@ -646,10 +646,20 @@ static uint32_t max_opname_width(const gfx_meta_registry_t *reg)
 	return width;
 }
 
-static void print_opname(printer_t *pr, const char *name)
+static void sb_printf(sb_t *sb, const char *fmt, ...);
+
+static void print_opname(printer_t *pr, const gfx_meta_op_t *op)
 {
-	uint32_t name_width = (uint32_t)strlen(name);
-	sb_puts(&pr->sb, name);
+	uint32_t name_width = (uint32_t)strlen(op->name);
+	if (pr->flags & GFX_META_PRINT_COLOR) {
+		uint32_t color = ((uint32_t)op->opcode * 40503u + 17u) & 0xffffu;
+		uint32_t red = color >> 8;
+		uint32_t green = color & 0xffu;
+		sb_printf(&pr->sb, "\x1b[38;2;%u;%u;%um", red, green, 255u - red);
+	}
+	sb_puts(&pr->sb, op->name);
+	if (pr->flags & GFX_META_PRINT_COLOR)
+		sb_puts(&pr->sb, "\x1b[0m");
 	for (uint32_t i = name_width; i < pr->opname_width; i++)
 		sb_puts(&pr->sb, " ");
 }
@@ -859,7 +869,7 @@ static void print_data_record(printer_t *pr, const gfx_meta_op_t *op, const gfx_
 		return;
 	}
 	int32_t elem = find_data_elem(pr->reg, stream, stream_size, d.id);
-	print_opname(pr, op->name);
+	print_opname(pr, op);
 	sb_puts(&pr->sb, " ");
 	print_value_begin(pr);
 	sb_printf(&pr->sb, "%u", d.id);
@@ -896,10 +906,10 @@ static void print_record(printer_t *pr, const gfx_cmd_view_t *cmd, const void *s
 		const gfx_meta_type_t *t = &pr->reg->types[op->type];
 		if (cmd->header.byte_size < t->size) {
 			sb_puts(&pr->sb, "# ");
-			print_opname(pr, op->name);
+			print_opname(pr, op);
 			sb_printf(&pr->sb, " record is too small (%u bytes)", cmd->header.byte_size);
 		} else {
-			print_opname(pr, op->name);
+			print_opname(pr, op);
 			print_struct(pr, &pr->reg->program[t->prog_start], cmd->bytes, false);
 		}
 	}
