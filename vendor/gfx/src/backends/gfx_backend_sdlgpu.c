@@ -1,4 +1,5 @@
 #include <gfx/gfx_backend_sdlgpu.h>
+#include "../gfx_tier1_internal.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -820,6 +821,7 @@ static void managed_invalidate(gfx_managed_session_t *session)
 	sdl_backend_t *ctx = (sdl_backend_t *)session->backend;
 	ctx->managed_invalid = true;
 	session->compiler->invalid = true;
+	gfx_tier1_discard_submissions(session->compiler);
 	session->active = false;
 }
 
@@ -836,11 +838,14 @@ gfx_result_t gfx_backend_sdlgpu_managed_session_init(gfx_managed_session_t *sess
 			return GFX_ERROR_INVALID_ORDER;
 	if (compiler->scratch_capacity)
 		return GFX_ERROR_INVALID_ORDER;
+	if (compiler->managed || !valid_handle(compiler->scratch_buffer_id))
+		return GFX_ERROR_INVALID_ARGUMENT;
 	ctx->managed = true;
 	ctx->managed_invalid = false;
 	ctx->managed_session_id = compiler->session_id;
 	ctx->managed_epoch = compiler->epoch;
 	ctx->managed_next_sequence = 1;
+	compiler->managed = true;
 	*session = (gfx_managed_session_t){
 		.backend = backend, .compiler = compiler, .next_sequence = 1, .active = true
 	};
@@ -863,7 +868,9 @@ gfx_compiled_execution_result_t gfx_backend_sdlgpu_managed_execute(gfx_managed_s
 	if (!ctx->managed || ctx->managed_invalid || session->compiler->invalid ||
 	    compiled->session_id != ctx->managed_session_id || compiled->epoch != ctx->managed_epoch ||
 	    compiled->sequence != session->next_sequence || compiled->sequence != ctx->managed_next_sequence ||
-	    !session->compiler->pending_submissions) {
+	    !session->compiler->pending_submissions || !session->compiler->submissions ||
+	    compiled->bytes != session->compiler->submissions->compiled.bytes ||
+	    compiled->seal != session->compiler->submissions->compiled.seal) {
 		result.execution.code = GFX_ERROR_INVALID_ORDER;
 		managed_invalidate(session);
 		return result;
@@ -883,7 +890,7 @@ gfx_compiled_execution_result_t gfx_backend_sdlgpu_managed_execute(gfx_managed_s
 	}
 	session->next_sequence++;
 	ctx->managed_next_sequence++;
-	session->compiler->pending_submissions--;
+	gfx_tier1_retire_submission(session->compiler);
 	return result;
 }
 
@@ -926,6 +933,7 @@ gfx_result_t gfx_backend_sdlgpu_managed_session_close(gfx_managed_session_t *ses
 		return GFX_ERROR_INVALID_ORDER;
 	}
 	ctx->managed = false;
+	compiler->managed = false;
 	session->active = false;
 	return GFX_OK;
 }

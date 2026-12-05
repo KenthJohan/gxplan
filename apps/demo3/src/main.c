@@ -89,12 +89,7 @@ int main(void)
 	uint8_t                output_bytes[1024];
 	gfx_bytebuf_t          input  = {.buf = input_bytes, .capacity = sizeof(input_bytes)};
 	gfx_bytebuf_t          output = {.buf = output_bytes, .capacity = sizeof(output_bytes)};
-	gfx_source_map_entry_t map[32];
 	gfx_compiled_stream_t  compiled;
-	gfx_data_entry_t       entries[2];
-	gfx_data_table_t       table = {.entries = entries, .capacity = sizeof(entries) / sizeof(entries[0])};
-	uint32_t               passes[2], draws[3];
-	gfx_tier1_workspace_t  workspace = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 3};
 	gfx_tier1_pipeline_state_t pipelines[32], pipeline_staging[32];
 	gfx_layout_id_t data_layout_ids[2];
 	gfx_tier1_compiler_t compiler;
@@ -112,21 +107,22 @@ int main(void)
 		fprintf(stderr, "recording failed: %d\n", recorded);
 		return 1;
 	}
-	gfx_tier1_workspace_size_t required;
-	gfx_validation_result_t    result = gfx_tier1_workspace_size(input.buf, input.offset, &required);
-	if (result.code != GFX_OK || required.passes > workspace.pass_capacity || required.draws > workspace.draw_capacity) {
-		fprintf(stderr, "workspace sizing failed: %d\n", result.code);
+	gfx_result_t code = gfx_tier1_compile(&compiler, &input, &output);
+	gfx_validation_result_t result = compiler.last_result;
+	if (code != GFX_OK) {
+		fprintf(stderr, "compile failed: code=%d input_offset=%" PRIu32 " opcode=0x%02x\n", result.code, result.offset, result.opcode);
 		return 1;
 	}
-	result = gfx_tier1_compile(input.buf, input.offset, &output, map, 32, &compiled, table, workspace, &compiler);
-	if (result.code != GFX_OK) {
-		fprintf(stderr, "compile failed: code=%d input_offset=%" PRIu32 " opcode=0x%02x\n", result.code, result.offset, result.opcode);
+	if (gfx_tier1_compiler_get_compiled(&compiler, &output, &compiled) != GFX_OK) {
+		fprintf(stderr, "compiled descriptor unavailable\n");
 		return 1;
 	}
 	print_stream("Recorded Tier 1 input:", input.buf, input.offset);
 	print_stream("Compiled Tier 2 output (validated; not executed):", compiled.bytes, compiled.size);
 	puts("Source map:");
 	for (uint32_t i = 0; i < compiled.map_count; i++)
-		printf("  output=%" PRIu32 " -> input=%" PRIu32 " %s\n", map[i].output_offset, map[i].input_offset, opcode_name(map[i].input_opcode));
+		printf("  output=%" PRIu32 " -> input=%" PRIu32 " %s\n", compiled.map[i].output_offset, compiled.map[i].input_offset, opcode_name(compiled.map[i].input_opcode));
+	if (gfx_tier1_compiler_destroy(&compiler) != GFX_OK)
+		return 1;
 	return 0;
 }

@@ -26,7 +26,8 @@ typedef enum {
 	GFX_ERROR_BACKEND, ///< A backend operation failed.
 	GFX_ERROR_PARSE, ///< Command text is malformed.
 	GFX_ERROR_UNKNOWN_TYPE, ///< A reflection descriptor names an unregistered type.
-	GFX_ERROR_INVALID_LAYOUT ///< A reflection descriptor does not match a valid record layout.
+	GFX_ERROR_INVALID_LAYOUT, ///< A reflection descriptor does not match a valid record layout.
+	GFX_ERROR_OUT_OF_MEMORY ///< An internal allocation failed.
 } gfx_result_t;
 
 #endif

@@ -49,12 +49,14 @@ gfx_compiled_execution_result_t gfx_backend_sdlgpu_execute_compiled(gfx_backend_
  */
 gfx_result_t gfx_backend_sdlgpu_managed_session_init(gfx_managed_session_t *session, gfx_backend_sdlgpu_t *backend, gfx_tier1_compiler_t *compiler);
 
-/** Execute one compiled descriptor in strict FIFO order. Any protocol,
- * preflight, or runtime failure invalidates the entire session.
+/** Execute one compiled descriptor in strict FIFO order. Successful execution
+ * retires its compiler-owned map; any protocol, preflight, or runtime failure
+ * invalidates the session and discards all pending maps.
  */
 gfx_compiled_execution_result_t gfx_backend_sdlgpu_managed_execute(gfx_managed_session_t *session, const gfx_compiled_stream_t *compiled, gfx_data_table_t table);
 
-/** Explicitly abandon all pending descriptors and invalidate the session. */
+/** Explicitly abandon all pending descriptors, release their maps, and
+ * invalidate the session. */
 gfx_result_t gfx_backend_sdlgpu_managed_cancel(gfx_managed_session_t *session);
 
 /** Close an idle session and release its persistent scratch buffer. */

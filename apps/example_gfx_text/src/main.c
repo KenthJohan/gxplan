@@ -13,9 +13,6 @@ static uint8_t                payloads[1 << 16];
 static uint64_t               scratch[4096];
 static gfx_meta_symbol_t      symbols[128];
 static gfx_meta_line_t        lines[256];
-static gfx_source_map_entry_t map[256];
-static gfx_data_entry_t       entries[64];
-static uint32_t               passes[8], draws[64];
 static gfx_tier1_pipeline_state_t pipelines[2048], pipeline_staging[2048];
 static gfx_layout_id_t data_layout_ids[64];
 static char                   text[1 << 16];
@@ -61,8 +58,6 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	gfx_data_table_t        table = {entries, 64};
-	gfx_tier1_workspace_t   ws    = {.passes = passes, .pass_capacity = 8, .draws = draws, .draw_capacity = 64};
 	gfx_bytebuf_t           out   = {out_bytes, 0, sizeof out_bytes};
 	gfx_compiled_stream_t   compiled;
 	gfx_tier1_compiler_t compiler;
@@ -72,10 +67,15 @@ int main(int argc, char **argv)
 		fprintf(stderr, "%s: compiler initialization failed (code %d)\n", path, initialized);
 		return 1;
 	}
-	gfx_validation_result_t v = gfx_tier1_compile(in.buf, in.offset, &out, map, 256, &compiled, table, ws, &compiler);
-	if (v.code != GFX_OK) {
+	gfx_result_t code = gfx_tier1_compile(&compiler, &in, &out);
+	gfx_validation_result_t v = compiler.last_result;
+	if (code != GFX_OK) {
 		fprintf(stderr, "%s:%u: validation failed (code %d, opcode %u)\n", path,
 		gfx_meta_line_for_offset(st.lines, st.line_count, v.offset), v.code, v.opcode);
+		return 1;
+	}
+	if (gfx_tier1_compiler_get_compiled(&compiler, &out, &compiled) != GFX_OK) {
+		fprintf(stderr, "%s: compiled descriptor unavailable\n", path);
 		return 1;
 	}
 
@@ -85,5 +85,7 @@ int main(int argc, char **argv)
 	printf("\n=== Tier 2 (compiled) ===\n");
 	gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_FULL|GFX_META_PRINT_COLOR|GFX_META_PRINT_PAD_OPNAMES, printed, sizeof printed, NULL);
 	fputs(printed, stdout);
+	if (gfx_tier1_compiler_destroy(&compiler) != GFX_OK)
+		return 1;
 	return 0;
 }

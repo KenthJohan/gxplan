@@ -167,8 +167,6 @@ int main(int argc, char **argv)
 	gfx_bytebuf_t          output = {.buf = output_bytes, .capacity = sizeof(output_bytes)};
 	gfx_data_entry_t       entries[8];
 	gfx_data_table_t       table = {entries, 8};
-	uint32_t               passes[2], draws[3];
-	gfx_tier1_workspace_t  workspace = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 3};
 	gfx_tier1_pipeline_state_t pipelines[GFX_BACKEND_SDLGPU_MAX_HANDLES], pipeline_staging[GFX_BACKEND_SDLGPU_MAX_HANDLES];
 	gfx_layout_id_t data_layout_ids[8];
 	gfx_tier1_compiler_t compiler;
@@ -184,7 +182,6 @@ int main(int argc, char **argv)
 		SDL_Quit();
 		return 1;
 	}
-	gfx_source_map_entry_t map[24];
 	gfx_compiled_stream_t  compiled;
 	bool                   ok        = true;
 	gfx_result_t           recording = record_setup(&input);
@@ -192,8 +189,11 @@ int main(int argc, char **argv)
 		fprintf(stderr, "setup recording failed: %d\n", recording);
 		ok = false;
 	} else {
-		gfx_validation_result_t validation = gfx_tier1_compile(
-			input.buf, input.offset, &output, map, 24, &compiled, table, workspace, &compiler);
+		gfx_result_t code = gfx_tier1_compile(&compiler, &input, &output);
+		if (code == GFX_OK)
+			code = gfx_tier1_compiler_get_compiled(&compiler, &output, &compiled);
+		gfx_validation_result_t validation = compiler.last_result;
+		validation.code = code;
 		if (validation.code != GFX_OK) {
 			fprintf(stderr, "setup compile failed: code=%d offset=%u opcode=%u\n", validation.code, validation.offset, validation.opcode);
 			ok = false;
@@ -223,7 +223,11 @@ int main(int argc, char **argv)
 			ok = false;
 			break;
 		}
-		gfx_validation_result_t validation = gfx_tier1_compile(input.buf, input.offset, &output, map, 24, &compiled, table, workspace, &compiler);
+		gfx_result_t code = gfx_tier1_compile(&compiler, &input, &output);
+		if (code == GFX_OK)
+			code = gfx_tier1_compiler_get_compiled(&compiler, &output, &compiled);
+		gfx_validation_result_t validation = compiler.last_result;
+		validation.code = code;
 		if (validation.code != GFX_OK) {
 			fprintf(stderr, "frame compile failed: code=%d offset=%u opcode=%u\n", validation.code, validation.offset, validation.opcode);
 			ok = false;
@@ -244,9 +248,11 @@ int main(int argc, char **argv)
 	if (ok) {
 		input.offset = 0;
 		recording = record_teardown(&input);
-		gfx_validation_result_t validation = recording == GFX_OK
-			? gfx_tier1_compile(input.buf, input.offset, &output, map, 24, &compiled, table, workspace, &compiler)
-			: (gfx_validation_result_t){recording, 0, UINT16_MAX};
+		gfx_result_t code = recording == GFX_OK ? gfx_tier1_compile(&compiler, &input, &output) : recording;
+		if (code == GFX_OK)
+			code = gfx_tier1_compiler_get_compiled(&compiler, &output, &compiled);
+		gfx_validation_result_t validation = compiler.last_result;
+		validation.code = code;
 		if (validation.code != GFX_OK) {
 			fprintf(stderr, "teardown compile failed: code=%d offset=%u opcode=%u\n", validation.code, validation.offset, validation.opcode);
 			ok = false;
@@ -261,6 +267,12 @@ int main(int argc, char **argv)
 				ok = false;
 			}
 		}
+	}
+	if (!ok && session.active && gfx_backend_sdlgpu_managed_cancel(&session) != GFX_OK)
+		fprintf(stderr, "managed session cancellation failed\n");
+	if (gfx_tier1_compiler_destroy(&compiler) != GFX_OK) {
+		fprintf(stderr, "compiler destruction failed\n");
+		ok = false;
 	}
 	gfx_backend_sdlgpu_destroy(backend);
 	SDL_Quit();

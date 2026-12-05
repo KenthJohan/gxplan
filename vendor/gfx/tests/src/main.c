@@ -38,6 +38,7 @@ void GfxTier1_test_layer_sorting(void);
 void GfxTier1_test_capacity(void);
 void GfxTier1_test_execution_mapping(void);
 void GfxTier1_test_stateful_lifecycle(void);
+void GfxTier1_test_compile_api(void);
 
 // Testsuite 'GfxMeta'
 void GfxMeta_test_builtin_registration(void);
@@ -182,6 +183,10 @@ bake_test_case GfxTier1_testcases[] = {
     {
         "test_stateful_lifecycle",
         GfxTier1_test_stateful_lifecycle
+    },
+    {
+        "test_compile_api",
+        GfxTier1_test_compile_api
     }
 };
 
@@ -307,7 +312,7 @@ static bake_test_suite suites[] = {
         "GfxTier1",
         NULL,
         NULL,
-        10,
+        11,
         GfxTier1_testcases
     },
     {

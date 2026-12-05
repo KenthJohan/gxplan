@@ -429,7 +429,7 @@ void GfxMeta_test_print_compiled(void)
 	gfx_tier1_workspace_t work = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 2};
 	gfx_source_map_entry_t map[64];
 	gfx_compiled_stream_t compiled;
-	gfx_validation_result_t v = gfx_tier1_compile(in.buf, in.offset, &out, map, 64, &compiled, table, work);
+	gfx_validation_result_t v = gfx_test_tier1_compile(in.buf, in.offset, &out, map, 64, &compiled, table, work);
 	test_assert(v.code == GFX_OK);
 
 	static char printed[8192];

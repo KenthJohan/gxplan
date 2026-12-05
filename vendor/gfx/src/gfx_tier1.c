@@ -107,10 +107,9 @@ gfx_result_t gfx_tier1_compiler_destroy(gfx_tier1_compiler_t *compiler)
 {
 	if (!compiler || !compiler->initialized)
 		return GFX_ERROR_INVALID_ARGUMENT;
-	if (compiler->pending_submissions)
+	if (compiler->managed && !compiler->invalid)
 		return GFX_ERROR_INVALID_ORDER;
-	if (compiler->invalid)
-		return GFX_ERROR_INVALID_ORDER;
+	gfx_tier1_discard_submissions(compiler);
 	memset(compiler->pipelines, 0, (size_t)compiler->pipeline_capacity * sizeof(*compiler->pipelines));
 	memset(compiler->pipeline_staging, 0, (size_t)compiler->pipeline_capacity * sizeof(*compiler->pipeline_staging));
 	memset(compiler->data_layout_ids, 0, (size_t)compiler->data_layout_capacity * sizeof(*compiler->data_layout_ids));
@@ -246,7 +245,7 @@ static gfx_result_t compiler_storage_check(gfx_tier1_compiler_t *compiler, const
 	return code;
 }
 
-gfx_result_t gfx_tier1_borrowed_data_check(const void *input, uint32_t size, gfx_data_table_t table, gfx_tier1_workspace_t workspace, gfx_tier1_compiler_t *compiler, const gfx_tier1_storage_range_t *ranges, uint32_t range_count)
+gfx_result_t gfx_tier1_borrowed_data_check(const void *input, uint32_t size, gfx_data_table_t table, gfx_tier1_workspace_t workspace, const gfx_tier1_compiler_t *compiler, const gfx_tier1_storage_range_t *ranges, uint32_t range_count)
 {
 	if (!input || !size)
 		return GFX_OK;

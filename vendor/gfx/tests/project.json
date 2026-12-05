@@ -40,7 +40,8 @@
                 "test_layer_sorting",
                 "test_capacity",
                 "test_execution_mapping",
-                "test_stateful_lifecycle"
+                "test_stateful_lifecycle",
+                "test_compile_api"
             ]
         }, {
             "id": "GfxMeta",

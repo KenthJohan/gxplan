@@ -113,7 +113,8 @@ coordinate conventions. This mapping is a target, not a verified backend.
 Records use a 4-byte padded in-process layout, not a portable wire format.
 Callers append initialized command bytes directly and define variable data in
 separate stream-local ID records. Callers provide separate non-overlapping
-input, output, source-map, direct-indexed lookup-table storage and workspace.
+input and output buffers; the compiler allocates its lookup table, workspace,
+and per-submission source maps.
 Compilation copies data definitions and prefix records. Input remains immutable
 during compilation; output and map remain
 immutable through execution and error reporting. Compilation failure publishes
@@ -126,8 +127,10 @@ have no originating record.
 **IMPLEMENTED**
 
 `gfx_tier1_compile` compiles the Tier 1 collection against caller-owned
-transactional pipeline state to a
-Tier 2 stream; `gfx_backend_sdlgpu_execute` remains Tier 2-only. Command
+transactional pipeline state to a Tier 2 stream with the compiler and input and
+output buffers as its only arguments. Descriptors for pending outputs are
+retrieved from the compiler and their maps remain valid until retirement or
+discard; `gfx_backend_sdlgpu_execute` remains Tier 2-only. Command
 serialization does not validate the input rules; compilation validates them
 before lowering. Output records carry a source map for
 `gfx_backend_sdlgpu_execute_compiled`.

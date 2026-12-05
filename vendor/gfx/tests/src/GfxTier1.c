@@ -51,7 +51,7 @@ void GfxTier1_test_lowering(void)
 	test_assert(gfx_tier1_workspace_size(input.buf, input.offset, &needed).code == GFX_OK);
 	test_assert(needed.passes == 2 && needed.draws == 3);
 	test_assert(gfx_tier1_validate(input.buf, input.offset, TEST_DATA_TABLE, work).code == GFX_OK);
-	test_assert(gfx_tier1_compile(input.buf, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	test_assert(gfx_test_tier1_compile(input.buf, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
 	test_assert(gfx_compiled_validate(&compiled, TEST_DATA_TABLE).code == GFX_OK);
 	const uint16_t expected[] = {
 		GFX_OP_LL_FRAME_BEGIN, GFX_OP_LL_PASS_BEGIN, GFX_OP_LL_BIND_PIPELINE, GFX_OP_LL_BIND_VBUFFER, GFX_OP_LL_DRAW,
@@ -97,7 +97,7 @@ void GfxTier1_test_mixed_passes(void)
 	push_draw(&input, 2, 0);
 	push_draw(&input, 2, 0);
 	submit(&input);
-	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	test_assert(gfx_test_tier1_compile(bytes, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
 	test_assert(map[0].input_opcode == GFX_OP_LL_NOP);
 	cmd_pass_begin_t pass;
 	memcpy(&pass, compiled.bytes + map[2].output_offset, sizeof(pass));
@@ -120,7 +120,7 @@ void GfxTier1_test_mixed_passes(void)
 	test_assert(gfx_bytebuf_append(&input, &window, sizeof(window)) == GFX_OK);
 	push_pass(&input, 1, 1, 0);
 	submit(&input);
-	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	test_assert(gfx_test_tier1_compile(bytes, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
 	test_assert(map[0].input_opcode == GFX_OP_LL_DATA && map[1].input_opcode == GFX_OP_LL_WINDOW_CREATE);
 	test_assert(map[2].input_opcode == GFX_OP_HL_PASS_DEFINE);
 	test_assert(memcmp(bytes, out, map[2].output_offset) == 0);
@@ -248,7 +248,7 @@ void GfxTier1_test_transient(void)
 	packet.first_vertex = 0;
 	test_assert(gfx_cmd_push(&input, &packet) == GFX_OK);
 	submit(&input);
-	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	test_assert(gfx_test_tier1_compile(bytes, input.offset, &output, map, 32, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
 	uint32_t data_definitions = 0, uploads = 0, creates = 0, destroys = 0, draws_seen = 0, pipeline_binds = 0, buffer_binds = 0;
 	gfx_cmd_iter_t iter = gfx_cmd_iter(compiled.bytes, compiled.size);
 	gfx_cmd_view_t cmd;
@@ -342,7 +342,7 @@ void GfxTier1_test_transient_errors(void)
 	draw.layer = GFX_DRAW_ORDERED;
 	memcpy(bytes + draw_offset, &draw, sizeof(draw));
 	output.capacity = 32;
-	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 16, &compiled, TEST_DATA_TABLE, work).code == GFX_ERROR_CAPACITY_EXCEEDED);
+	test_assert(gfx_test_tier1_compile(bytes, input.offset, &output, map, 16, &compiled, TEST_DATA_TABLE, work).code == GFX_ERROR_CAPACITY_EXCEEDED);
 	test_assert(output.offset == 0 && compiled.bytes == NULL);
 	input.offset = 0;
 	cmd_buffer_create_t collision = {
@@ -382,7 +382,7 @@ void GfxTier1_test_layer_sorting(void)
 		test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
 	}
 	submit(&input);
-	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 48, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	test_assert(gfx_test_tier1_compile(bytes, input.offset, &output, map, 48, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
 	const uint32_t expected[] = {1, 2, 0, 3, 5, 6, 4};
 	uint32_t count = 0;
 	gfx_cmd_iter_t iter = gfx_cmd_iter(compiled.bytes, compiled.size);
@@ -413,7 +413,7 @@ void GfxTier1_test_layer_sorting(void)
 	draw.pipeline_id = 1;
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
 	submit(&input);
-	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 48, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	test_assert(gfx_test_tier1_compile(bytes, input.offset, &output, map, 48, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
 	iter = gfx_cmd_iter(compiled.bytes, compiled.size);
 	count = 0;
 	while (gfx_cmd_next(&iter, &cmd)) {
@@ -440,10 +440,8 @@ void GfxTier1_test_capacity(void)
 	submit(&input);
 	gfx_tier1_workspace_t empty = {0};
 	test_assert(gfx_tier1_validate(bytes, input.offset, TEST_DATA_TABLE, empty).code == GFX_ERROR_CAPACITY_EXCEEDED);
-	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 1, &compiled, TEST_DATA_TABLE, work).code == GFX_ERROR_CAPACITY_EXCEEDED);
-	test_assert(output.offset == 0 && compiled.bytes == NULL);
 	output.capacity = 1;
-	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 8, &compiled, TEST_DATA_TABLE, work).code == GFX_ERROR_CAPACITY_EXCEEDED);
+	test_assert(gfx_test_tier1_compile(bytes, input.offset, &output, map, 8, &compiled, TEST_DATA_TABLE, work).code == GFX_ERROR_CAPACITY_EXCEEDED);
 	test_assert(output.offset == 0 && compiled.bytes == NULL);
 	output.capacity = sizeof(out);
 	gfx_tier1_workspace_t overlapping = {.passes = passes, .pass_capacity = 1, .draws = passes, .draw_capacity = 1};
@@ -458,15 +456,13 @@ void GfxTier1_test_capacity(void)
 	union { uint32_t aligned; uint8_t bytes[8]; } unaligned;
 	gfx_tier1_workspace_t bad_alignment = {.passes = (uint32_t *)(unaligned.bytes + 1), .pass_capacity = 1, .draws = draws, .draw_capacity = 1};
 	test_assert(gfx_tier1_validate(bytes, input.offset, TEST_DATA_TABLE, bad_alignment).code == GFX_ERROR_INVALID_ARGUMENT);
-	gfx_tier1_workspace_t output_overlap = {.passes = (uint32_t *)out, .pass_capacity = 1, .draws = draws, .draw_capacity = 1};
-	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 8, &compiled, TEST_DATA_TABLE, output_overlap).code == GFX_ERROR_INVALID_ARGUMENT);
 	gfx_bytebuf_t aliased_output = {bytes, 0, sizeof(bytes)};
-	test_assert(gfx_tier1_compile(bytes, input.offset, &aliased_output, map, 8, &compiled, TEST_DATA_TABLE, work).code == GFX_ERROR_INVALID_ARGUMENT);
+	test_assert(gfx_test_tier1_compile(bytes, input.offset, &aliased_output, map, 8, &compiled, TEST_DATA_TABLE, work).code == GFX_ERROR_INVALID_ARGUMENT);
 	gfx_tier1_workspace_size_t needed;
 	test_assert(gfx_tier1_workspace_size(bytes, input.offset - 1, &needed).code == GFX_ERROR_TRUNCATED_HEADER);
 	input.offset = 0;
 	submit(&input);
-	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 8, &compiled, TEST_DATA_TABLE, empty).code == GFX_OK);
+	test_assert(gfx_test_tier1_compile(bytes, input.offset, &output, map, 8, &compiled, TEST_DATA_TABLE, empty).code == GFX_OK);
 	test_assert(compiled.size == 0 && compiled.map_count == 0);
 	test_assert(gfx_compiled_validate(&compiled, TEST_DATA_TABLE).code == GFX_OK);
 }
@@ -482,7 +478,7 @@ void GfxTier1_test_execution_mapping(void)
 	push_draw(&input, 1, 0);
 	push_pass(&input, 1, 1, 0);
 	submit(&input);
-	test_assert(gfx_tier1_compile(bytes, input.offset, &output, map, 8, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
+	test_assert(gfx_test_tier1_compile(bytes, input.offset, &output, map, 8, &compiled, TEST_DATA_TABLE, work).code == GFX_OK);
 	gfx_execution_result_t failure = {.code = GFX_ERROR_BACKEND, .offset = map[2].output_offset, .opcode = GFX_OP_LL_BIND_PIPELINE};
 	gfx_compiled_execution_result_t mapped = gfx_compiled_map_result(&compiled, failure);
 	test_assert(mapped.input_offset == 0 && mapped.input_opcode == GFX_OP_HL_DRAW_PACKET);
@@ -501,7 +497,7 @@ void GfxTier1_test_execution_mapping(void)
 
 void GfxTier1_test_stateful_lifecycle(void)
 {
-	uint8_t input_bytes[1024], output_bytes[1024];
+	uint8_t input_bytes[1024], output_bytes[1024], output_two[1024], output_three[1024];
 	gfx_bytebuf_t input = {.buf = input_bytes, .capacity = sizeof(input_bytes)};
 	gfx_bytebuf_t output = {.buf = output_bytes, .capacity = sizeof(output_bytes)};
 	gfx_source_map_entry_t map[32];
@@ -515,7 +511,7 @@ void GfxTier1_test_stateful_lifecycle(void)
 	gfx_tier1_workspace_t workspace = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 2};
 	gfx_validation_result_t (*compile_fn)(
 		const void *, uint32_t, gfx_bytebuf_t *, gfx_source_map_entry_t *, uint32_t,
-		gfx_compiled_stream_t *, gfx_data_table_t, gfx_tier1_workspace_t, gfx_tier1_compiler_t *) = gfx_tier1_compile;
+		gfx_compiled_stream_t *, gfx_data_table_t, gfx_tier1_workspace_t, gfx_tier1_compiler_t *) = gfx_test_stateful_compile;
 	gfx_validation_result_t result;
 	gfx_vertex_attr_t attr = {.location = 0, .format = GFX_ATTR_FLOAT, .offset = 0};
 	const uint32_t vertices[] = {1, 2, 3, 4};
@@ -588,6 +584,7 @@ void GfxTier1_test_stateful_lifecycle(void)
 		test_assert(cmd.header.opcode < GFX_OP_TIER1_MIN);
 	test_assert(iter.result.code == GFX_OK);
 
+	output = (gfx_bytebuf_t){.buf = output_two, .capacity = sizeof(output_two)};
 	input.offset = 0;
 	test_assert(gfx_cmd_push(&input, &(cmd_data_t){
 		.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)},
@@ -603,6 +600,7 @@ void GfxTier1_test_stateful_lifecycle(void)
 	test_assert(pipelines[2].alive && pipelines[2].vertex_stride == 4 && pipelines[2].layout_id == 99);
 	test_assert(compiler.next_sequence == 3 && compiler.pending_submissions == 2);
 
+	output = (gfx_bytebuf_t){.buf = output_three, .capacity = sizeof(output_three)};
 	input.offset = 0;
 	test_assert(gfx_cmd_push(&input, &(cmd_data_t){
 		.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)},
@@ -653,5 +651,51 @@ void GfxTier1_test_stateful_lifecycle(void)
 	result = compile_fn(input.buf, input.offset, &output, map, 32, &compiled, table, workspace, &compiler);
 	test_assert(result.code == GFX_ERROR_SIZE_OVERFLOW);
 	test_assert(output.offset == 0 && compiled.sequence == 0);
-	test_assert(gfx_tier1_compiler_destroy(&compiler) == GFX_ERROR_INVALID_ORDER);
+	test_assert(gfx_tier1_compiler_destroy(&compiler) == GFX_OK);
+}
+
+void GfxTier1_test_compile_api(void)
+{
+	uint8_t input_bytes[64], first_bytes[128], second_bytes[128], third_bytes[128];
+	gfx_bytebuf_t input = {input_bytes, 0, sizeof(input_bytes)};
+	gfx_bytebuf_t first_output = {first_bytes, 0, sizeof(first_bytes)};
+	gfx_bytebuf_t second_output = {second_bytes, 0, sizeof(second_bytes)};
+	gfx_bytebuf_t third_output = {third_bytes, 0, sizeof(third_bytes)};
+	gfx_tier1_pipeline_state_t pipelines[8], staging[8];
+	gfx_layout_id_t layouts[8];
+	gfx_tier1_compiler_t compiler;
+	gfx_compiled_stream_t first, second;
+	union {
+		gfx_compiled_stream_t descriptor;
+		uint32_t value;
+	} payload = {.value = 0x12345678};
+	test_assert(gfx_tier1_compiler_init(&compiler, pipelines, staging, 8, layouts, 8, 7, 81, 1) == GFX_OK);
+	cmd_data_t data = {
+		.header = {GFX_OP_LL_DATA, 0, sizeof(data)}, .id = 1,
+		.size = sizeof(payload.value), .bytes = &payload.value
+	};
+	test_assert(gfx_cmd_push(&input, &data) == GFX_OK);
+	test_assert(gfx_tier1_compile(&compiler, &input, &first_output) == GFX_OK);
+	test_assert(gfx_tier1_compiler_get_compiled(&compiler, &first_output, &first) == GFX_OK);
+	test_assert(first.sequence == 1 && first.map_count == 1 && first.map[0].input_opcode == GFX_OP_LL_DATA);
+	input.offset = 0;
+	gfx_cmd_header_t nop = {GFX_OP_LL_NOP, 0, sizeof(nop)};
+	test_assert(gfx_cmd_push(&input, &nop) == GFX_OK);
+	test_assert(gfx_tier1_compile(&compiler, &input, &second_output) == GFX_OK);
+	test_assert(gfx_tier1_compiler_get_compiled(&compiler, &second_output, &second) == GFX_OK);
+	test_assert(second.sequence == 2 && second.map_count == 1 && first.map != second.map);
+	test_assert(gfx_tier1_compiler_get_compiled(&compiler, &second_output, &payload.descriptor) == GFX_ERROR_INVALID_ARGUMENT);
+	test_assert(payload.value == 0x12345678);
+	test_assert(first.map[0].input_opcode == GFX_OP_LL_DATA);
+	test_assert(gfx_compiled_validate(&first, TEST_DATA_TABLE).code == GFX_OK);
+	test_assert(gfx_compiled_validate(&second, TEST_DATA_TABLE).code == GFX_OK);
+	test_assert(gfx_tier1_compile(&compiler, &input, &first_output) == GFX_ERROR_INVALID_ARGUMENT);
+	test_assert(first_output.offset == first.size && compiler.pending_submissions == 2);
+	gfx_bytebuf_t aliased_payload = {(uint8_t *)&payload.value, 0, sizeof(payload.value)};
+	test_assert(gfx_tier1_compile(&compiler, &input, &aliased_payload) == GFX_ERROR_INVALID_ARGUMENT);
+	test_assert(payload.value == 0x12345678 && compiler.pending_submissions == 2);
+	input.offset = 1;
+	test_assert(gfx_tier1_compile(&compiler, &input, &third_output) == GFX_ERROR_TRUNCATED_HEADER);
+	test_assert(compiler.last_result.code == GFX_ERROR_TRUNCATED_HEADER && third_output.offset == 0);
+	test_assert(gfx_tier1_compiler_destroy(&compiler) == GFX_OK);
 }

@@ -50,8 +50,8 @@ any failure, since an incomplete prefix can itself be valid. Callers initialize
 record headers, exact sizes, data bytes, and padding. Setting the buffer offset
 to zero logically discards its previous records.
 
-The caller supplies a non-overlapping scratch table, indexed directly by data
-ID, to validation, compilation, and execution. Each entry holds a pointer, an
+Validation and execution take a caller-supplied non-overlapping scratch table,
+indexed directly by data ID; compilation allocates its own table. Each entry holds a pointer, an
 exact byte length, and a defined marker. ID zero is reserved; a nonzero ID
 MUST be less than the table capacity. A zero-capacity table is valid for a
 stream with no definitions or references. Validation clears the table, fills
@@ -87,13 +87,13 @@ fails with `GFX_ERROR_INVALID_ARGUMENT`. These errors report the current
 record's offset and opcode, except invalid table arguments, which report offset
 zero and `UINT16_MAX`.
 
-Compilation MUST reset the supplied output before use and MUST publish an output, source map, and descriptor only on success. On failure:
-
-- the output stream MUST be logically empty;
-- the compiled descriptor MUST be zeroed; and
-- source-map backing contents are unspecified.
-
-For a successful compiled stream, the output bytes and source map MUST remain unchanged while the compiled view is executed or used for error mapping.
+Compilation MUST reset the supplied output before use and MUST publish output
+and compiler-owned submission metadata only on success. On failure the output
+MUST be logically empty, except when unusable or overlapping storage is rejected
+before modification. The compiler allocates temporary workspace and a separate
+source map and descriptor for each pending output. The caller MUST keep each
+output and borrowed payload immutable until that submission is executed or
+discarded; its source map remains valid only until retirement or discard.
 
 A backend-owned diagnostic message MUST remain valid until the next operation on that backend, unless an implementation defines a longer lifetime.
 
@@ -351,6 +351,9 @@ increasing sequence outside the Tier 2 bytes. Managed execution accepts each
 descriptor once, in FIFO order, and retires it only after successful execution
 (including a successfully skipped frame). Replay, cancellation, drop detected
 by sequence mismatch, or execution/preflight failure invalidates the session.
+Invalidation discards pending compiler-owned submission metadata; after an
+invalidation the compiler can be destroyed. A standalone compiler may discard
+its pending metadata on destruction.
 Closing with pending submissions is an error. Recovery requires recreating
 both compiler and backend from an empty state; optimistic registry state MUST
 NOT be represented as backend state after failure. Direct unmanaged Tier 2
@@ -390,11 +393,10 @@ If lowering or final Tier 2 validation fails after storage arguments have been
 accepted:
 
 - no output stream MUST remain logically published;
-- the compiled descriptor MUST be zeroed; and
-- source-map contents are unspecified.
+- no descriptor or source map MUST be published for the failed submission.
 
 Invalid overlapping or otherwise unusable storage ranges MAY be rejected
-before modifying output or descriptor storage.
+before modifying output storage.
 
 ## 13. Compiled Tier 1 execution
 
