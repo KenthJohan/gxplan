@@ -9,37 +9,6 @@ static gfx_validation_result_t compile_result(gfx_result_t code, uint32_t offset
 	return (gfx_validation_result_t){code, offset, opcode};
 }
 
-static uint64_t hash_value(uint64_t hash, uint64_t value)
-{
-	for (unsigned i = 0; i < 8; i++) {
-		hash ^= value & 0xffu;
-		hash *= UINT64_C(1099511628211);
-		value >>= 8;
-	}
-	return hash;
-}
-
-static uint64_t compiled_seal(const gfx_compiled_stream_t *compiled)
-{
-	uint64_t hash = UINT64_C(14695981039346656037);
-	hash          = hash_value(hash, compiled->size);
-	hash          = hash_value(hash, compiled->map_count);
-	hash          = hash_value(hash, compiled->input_size);
-	hash          = hash_value(hash, compiled->session_id);
-	hash          = hash_value(hash, compiled->epoch);
-	hash          = hash_value(hash, compiled->sequence);
-	for (uint32_t i = 0; i < compiled->size; i++) {
-		hash ^= compiled->bytes[i];
-		hash *= UINT64_C(1099511628211);
-	}
-	for (uint32_t i = 0; i < compiled->map_count; i++) {
-		hash = hash_value(hash, compiled->map[i].output_offset);
-		hash = hash_value(hash, compiled->map[i].input_offset);
-		hash = hash_value(hash, compiled->map[i].input_opcode);
-	}
-	return hash;
-}
-
 static gfx_result_t emit(gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, uint32_t *map_count, uint32_t input_offset, uint16_t input_opcode, const void *record, uint32_t size)
 {
 	if (*map_count == map_capacity)
@@ -76,9 +45,9 @@ static uint32_t packed_offset(const uint8_t *bytes, uint32_t size, uint32_t draw
 }
 
 static gfx_validation_result_t compile_submission(
-const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, gfx_compiled_stream_t *compiled, gfx_data_table_t table, gfx_tier1_workspace_t workspace, gfx_tier1_compiler_t *compiler)
+const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, uint32_t *map_count, gfx_data_table_t table, gfx_tier1_workspace_t workspace, gfx_tier1_compiler_t *compiler)
 {
-	if (!compiler || !compiler->initialized || compiler->invalid)
+	if (!compiler || !compiler->initialized)
 		return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
 	gfx_result_t check = gfx_tier1_workspace_check(workspace, input, size, table);
 	if (check == GFX_OK)
@@ -93,8 +62,6 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 		check = gfx_tier1_workspace_disjoint(workspace, output, sizeof(*output));
 	if (check == GFX_OK && output)
 		check = gfx_tier1_workspace_disjoint(workspace, output->buf, output->capacity);
-	if (check == GFX_OK && compiled)
-		check = gfx_tier1_workspace_disjoint(workspace, compiled, sizeof(*compiled));
 	if (check == GFX_OK && output)
 		check = gfx_ranges_disjoint(compiler, sizeof(*compiler), output, sizeof(*output));
 	if (check == GFX_OK && output)
@@ -103,14 +70,6 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 		check = gfx_ranges_disjoint(compiler->pipeline_staging, (size_t)compiler->pipeline_capacity * sizeof(*compiler->pipeline_staging), output->buf, output->capacity);
 	if (check == GFX_OK && output)
 		check = gfx_ranges_disjoint(compiler->data_layout_ids, (size_t)compiler->data_layout_capacity * sizeof(*compiler->data_layout_ids), output->buf, output->capacity);
-	if (check == GFX_OK && compiled)
-		check = gfx_ranges_disjoint(compiler, sizeof(*compiler), compiled, sizeof(*compiled));
-	if (check == GFX_OK && compiled)
-		check = gfx_ranges_disjoint(compiler->pipelines, (size_t)compiler->pipeline_capacity * sizeof(*compiler->pipelines), compiled, sizeof(*compiled));
-	if (check == GFX_OK && compiled)
-		check = gfx_ranges_disjoint(compiler->pipeline_staging, (size_t)compiler->pipeline_capacity * sizeof(*compiler->pipeline_staging), compiled, sizeof(*compiled));
-	if (check == GFX_OK && compiled)
-		check = gfx_ranges_disjoint(compiler->data_layout_ids, (size_t)compiler->data_layout_capacity * sizeof(*compiler->data_layout_ids), compiled, sizeof(*compiled));
 #if SIZE_MAX < UINT64_MAX
 	if (check == GFX_OK && (uint64_t)map_capacity * sizeof(*map) > SIZE_MAX)
 		check = GFX_ERROR_SIZE_OVERFLOW;
@@ -127,7 +86,7 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 		check = gfx_ranges_disjoint(compiler->data_layout_ids, (size_t)compiler->data_layout_capacity * sizeof(*compiler->data_layout_ids), map, (size_t)map_capacity * sizeof(*map));
 	if (check != GFX_OK)
 		return compile_result(check, 0, UINT16_MAX);
-	if (output && compiled) {
+	if (output && map_count) {
 #if SIZE_MAX < UINT64_MAX
 		if ((uint64_t)table.capacity * sizeof(*table.entries) > SIZE_MAX)
 			return compile_result(GFX_ERROR_SIZE_OVERFLOW, 0, UINT16_MAX);
@@ -135,7 +94,7 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 		struct region { const void *ptr; size_t size; } regions[] = {
 			{input, size}, {table.entries, (size_t)table.capacity * sizeof(*table.entries)},
 			{output, sizeof(*output)}, {output->buf, output->capacity},
-			{map, (size_t)map_capacity * sizeof(*map)}, {compiled, sizeof(*compiled)}
+			{map, (size_t)map_capacity * sizeof(*map)}, {map_count, sizeof(*map_count)}
 		};
 		for (size_t i = 0; i < sizeof(regions) / sizeof(regions[0]); i++) {
 			for (size_t j = i + 1; j < sizeof(regions) / sizeof(regions[0]); j++) {
@@ -147,12 +106,12 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 		if (!output->buf || (!map && map_capacity))
 			return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
 	}
-	if (output && compiled) {
+	if (output && map_count) {
 		gfx_tier1_storage_range_t borrowed_ranges[] = {
 			{output, sizeof(*output)},
 			{output->buf, output->capacity},
 			{map, (size_t)map_capacity * sizeof(*map)},
-			{compiled, sizeof(*compiled)}
+			{map_count, sizeof(*map_count)}
 		};
 		check = gfx_tier1_borrowed_data_check(
 			input, size, table, workspace, compiler,
@@ -160,14 +119,11 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 		if (check != GFX_OK)
 			return compile_result(check, 0, UINT16_MAX);
 	}
-	if (compiled)
-		memset(compiled, 0, sizeof(*compiled));
+	if (map_count)
+		*map_count = 0;
 	if (output)
 		output->offset = 0;
-	if (!compiler->next_sequence || compiler->next_sequence == UINT64_MAX ||
-	    compiler->pending_submissions == UINT32_MAX)
-		return compile_result(GFX_ERROR_SIZE_OVERFLOW, 0, UINT16_MAX);
-	if (!output || !compiled)
+	if (!output || !map_count)
 		return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
 	gfx_validation_result_t validation = gfx_tier1_validate(input, size, table, workspace, compiler);
 	if (validation.code != GFX_OK)
@@ -414,80 +370,15 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 		output->offset = 0;
 		return compile_result(validation.code, size, UINT16_MAX);
 	}
-	*compiled      = (gfx_compiled_stream_t){
-		.bytes = output->buf, .size = output->offset, .map = map, .map_count = count,
-		.input_size = size, .session_id = compiler->session_id, .epoch = compiler->epoch,
-		.sequence = compiler->next_sequence
-	};
-	compiled->seal = compiled_seal(compiled);
+	*map_count = count;
 	memcpy(compiler->pipelines, compiler->pipeline_staging, (size_t)compiler->pipeline_capacity * sizeof(*compiler->pipelines));
 	compiler->scratch_capacity = next_scratch_capacity;
-	compiler->next_sequence++;
-	compiler->pending_submissions++;
 	return compile_result(GFX_OK, size, UINT16_MAX);
-}
-
-void gfx_tier1_retire_submission(gfx_tier1_compiler_t *compiler)
-{
-	gfx_tier1_submission_t *submission = compiler->submissions;
-	compiler->submissions = submission->next;
-	free(submission->map);
-	free(submission);
-	compiler->pending_submissions--;
-}
-
-void gfx_tier1_discard_submissions(gfx_tier1_compiler_t *compiler)
-{
-	while (compiler->submissions)
-		gfx_tier1_retire_submission(compiler);
-}
-
-gfx_result_t gfx_tier1_compiler_get_compiled(const gfx_tier1_compiler_t *compiler, const gfx_bytebuf_t *out_stream, gfx_compiled_stream_t *compiled)
-{
-	if (!compiler || !compiler->initialized || !out_stream || !compiled)
-		return GFX_ERROR_INVALID_ARGUMENT;
-	gfx_result_t check = gfx_ranges_disjoint(compiled, sizeof(*compiled), compiler, sizeof(*compiler));
-	if (check == GFX_OK)
-		check = gfx_ranges_disjoint(compiled, sizeof(*compiled), out_stream, sizeof(*out_stream));
-	if (check == GFX_OK)
-		check = gfx_ranges_disjoint(compiled, sizeof(*compiled), compiler->pipelines,
-			(size_t)compiler->pipeline_capacity * sizeof(*compiler->pipelines));
-	if (check == GFX_OK)
-		check = gfx_ranges_disjoint(compiled, sizeof(*compiled), compiler->pipeline_staging,
-			(size_t)compiler->pipeline_capacity * sizeof(*compiler->pipeline_staging));
-	if (check == GFX_OK)
-		check = gfx_ranges_disjoint(compiled, sizeof(*compiled), compiler->data_layout_ids,
-			(size_t)compiler->data_layout_capacity * sizeof(*compiler->data_layout_ids));
-	if (check != GFX_OK)
-		return check;
-	const gfx_tier1_submission_t *found = NULL;
-	for (const gfx_tier1_submission_t *item = compiler->submissions; item; item = item->next) {
-		check = gfx_ranges_disjoint(compiled, sizeof(*compiled), item, sizeof(*item));
-		if (check == GFX_OK)
-			check = gfx_ranges_disjoint(compiled, sizeof(*compiled), item->compiled.bytes, item->output_capacity);
-		if (check == GFX_OK)
-			check = gfx_ranges_disjoint(compiled, sizeof(*compiled), item->map,
-				(size_t)item->map_capacity * sizeof(*item->map));
-		if (check == GFX_OK) {
-			gfx_tier1_storage_range_t range = {compiled, sizeof(*compiled)};
-			check = gfx_tier1_borrowed_data_check(item->compiled.bytes, item->compiled.size,
-				(gfx_data_table_t){0}, (gfx_tier1_workspace_t){0}, compiler, &range, 1);
-		}
-		if (check != GFX_OK)
-			return check;
-		if (item->compiled.bytes == out_stream->buf &&
-		    item->compiled.size == out_stream->offset)
-			found = item;
-	}
-	if (!found)
-		return GFX_ERROR_INVALID_HANDLE;
-	*compiled = found->compiled;
-	return GFX_OK;
 }
 
 gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf_t *in_stream, gfx_bytebuf_t *out_stream)
 {
-	if (!compiler || !compiler->initialized || compiler->invalid || !in_stream || !out_stream)
+	if (!compiler || !compiler->initialized || !in_stream || !out_stream)
 		return GFX_ERROR_INVALID_ARGUMENT;
 	gfx_result_t check = gfx_ranges_disjoint(compiler, sizeof(*compiler), in_stream, sizeof(*in_stream));
 	if (check == GFX_OK)
@@ -514,7 +405,8 @@ gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf
 	size_t layout_bytes = (size_t)compiler->data_layout_capacity * sizeof(*compiler->data_layout_ids);
 	gfx_tier1_storage_range_t compiler_ranges[] = {
 		{compiler->pipelines, pipeline_bytes}, {compiler->pipeline_staging, pipeline_bytes},
-		{compiler->data_layout_ids, layout_bytes}
+		{compiler->data_layout_ids, layout_bytes},
+		{compiler->map, (size_t)compiler->map_capacity * sizeof(*compiler->map)}
 	};
 	gfx_tier1_storage_range_t stream_ranges[] = {
 		{in_stream, sizeof(*in_stream)}, {in_stream->buf, in_stream->offset},
@@ -533,7 +425,8 @@ gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf
 		return GFX_ERROR_INVALID_ARGUMENT;
 	}
 	gfx_tier1_storage_range_t ranges[] = {
-		{out_stream, sizeof(*out_stream)}, {out_stream->buf, out_stream->capacity}
+		{out_stream, sizeof(*out_stream)}, {out_stream->buf, out_stream->capacity},
+		{compiler->map, (size_t)compiler->map_capacity * sizeof(*compiler->map)}
 	};
 	check = gfx_tier1_borrowed_data_check(in_stream->buf, in_stream->offset,
 		(gfx_data_table_t){0}, (gfx_tier1_workspace_t){0}, compiler,
@@ -542,39 +435,10 @@ gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf
 		compiler->last_result = compile_result(check, 0, UINT16_MAX);
 		return check;
 	}
-	for (gfx_tier1_submission_t *item = compiler->submissions; item; item = item->next) {
-		gfx_tier1_storage_range_t pending_ranges[] = {
-			{item, sizeof(*item)},
-			{item->map, (size_t)item->map_capacity * sizeof(*item->map)},
-			{item->compiled.bytes, item->output_capacity}
-		};
-		check = gfx_tier1_borrowed_data_check(in_stream->buf, in_stream->offset,
-			(gfx_data_table_t){0}, (gfx_tier1_workspace_t){0}, compiler,
-			pending_ranges, sizeof(pending_ranges) / sizeof(pending_ranges[0]));
-		if (check != GFX_OK) {
-			compiler->last_result = compile_result(check, 0, UINT16_MAX);
-			return check;
-		}
-		for (size_t j = 0; j < sizeof(stream_ranges) / sizeof(stream_ranges[0]); j++) {
-			check = gfx_ranges_disjoint(item, sizeof(*item), stream_ranges[j].ptr, stream_ranges[j].size);
-			if (check == GFX_OK)
-				check = gfx_ranges_disjoint(item->map, (size_t)item->map_capacity * sizeof(*item->map),
-					stream_ranges[j].ptr, stream_ranges[j].size);
-			if (check != GFX_OK)
-				return check;
-		}
-		check = gfx_ranges_disjoint(item->compiled.bytes, item->output_capacity, out_stream, sizeof(*out_stream));
-		if (check == GFX_OK)
-			check = gfx_ranges_disjoint(item->compiled.bytes, item->output_capacity, out_stream->buf, out_stream->capacity);
-		if (check == GFX_OK)
-			check = gfx_tier1_borrowed_data_check(item->compiled.bytes, item->compiled.size,
-				(gfx_data_table_t){0}, (gfx_tier1_workspace_t){0}, compiler,
-				ranges, sizeof(ranges) / sizeof(ranges[0]));
-		if (check != GFX_OK) {
-			compiler->last_result = compile_result(check, 0, UINT16_MAX);
-			return check;
-		}
-	}
+	free(compiler->map);
+	compiler->map = NULL;
+	compiler->map_count = 0;
+	compiler->map_capacity = 0;
 	gfx_tier1_workspace_size_t required;
 	gfx_validation_result_t result = gfx_tier1_workspace_size(in_stream->buf, in_stream->offset, &required);
 	if (result.code != GFX_OK) {
@@ -595,14 +459,12 @@ gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf
 		compiler->last_result = compile_result(GFX_ERROR_SIZE_OVERFLOW, 0, UINT16_MAX);
 		return GFX_ERROR_SIZE_OVERFLOW;
 	}
-	gfx_tier1_submission_t *submission = calloc(1, sizeof(*submission));
 	gfx_data_entry_t *entries = calloc(compiler->data_layout_capacity, sizeof(*entries));
 	uint32_t *passes = required.passes ? malloc((size_t)required.passes * sizeof(*passes)) : NULL;
 	uint32_t *draws = required.draws ? malloc((size_t)required.draws * sizeof(*draws)) : NULL;
 	gfx_source_map_entry_t *map = map_capacity ? malloc((size_t)map_capacity * sizeof(*map)) : NULL;
-	if (!submission || !entries || (required.passes && !passes) ||
+	if (!entries || (required.passes && !passes) ||
 	    (required.draws && !draws) || (map_capacity && !map)) {
-		free(submission);
 		free(entries);
 		free(passes);
 		free(draws);
@@ -611,63 +473,28 @@ gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf
 		compiler->last_result = compile_result(GFX_ERROR_OUT_OF_MEMORY, 0, UINT16_MAX);
 		return GFX_ERROR_OUT_OF_MEMORY;
 	}
+	uint32_t map_count = 0;
 	result = compile_submission(in_stream->buf, in_stream->offset, out_stream, map, map_capacity,
-		&submission->compiled, (gfx_data_table_t){entries, compiler->data_layout_capacity},
+		&map_count, (gfx_data_table_t){entries, compiler->data_layout_capacity},
 		(gfx_tier1_workspace_t){passes, required.passes, draws, required.draws}, compiler);
 	free(entries);
 	free(passes);
 	free(draws);
 	if (result.code == GFX_OK) {
-		submission->map = map;
-		submission->map_capacity = map_capacity;
-		submission->output_capacity = out_stream->capacity;
-		gfx_tier1_submission_t **tail = &compiler->submissions;
-		while (*tail)
-			tail = &(*tail)->next;
-		*tail = submission;
+		compiler->map = map;
+		compiler->map_count = map_count;
+		compiler->map_capacity = map_capacity;
 	} else {
 		free(map);
-		free(submission);
 	}
 	compiler->last_result = result;
 	return result.code;
 }
 
-gfx_validation_result_t gfx_compiled_validate(const gfx_compiled_stream_t *compiled, gfx_data_table_t table)
+uint32_t gfx_compiler_map_error_offset(const gfx_tier1_compiler_t *compiler, uint32_t output_offset)
 {
-	if (!compiled || !compiled->bytes || (!compiled->map && compiled->map_count) ||
-	    !compiled->session_id || !compiled->epoch || !compiled->sequence)
-		return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
-	gfx_validation_result_t validation = gfx_validate_stream(compiled->bytes, compiled->size, table);
-	if (validation.code != GFX_OK)
-		return validation;
-	gfx_cmd_iter_t iter = gfx_cmd_iter(compiled->bytes, compiled->size);
-	gfx_cmd_view_t cmd;
-	uint32_t count  = 0;
-	while (gfx_cmd_next(&iter, &cmd)) {
-		if (count >= compiled->map_count)
-			return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
-		const gfx_source_map_entry_t *entry = &compiled->map[count];
-		if (entry->output_offset != cmd.offset || entry->input_offset >= compiled->input_size)
-			return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
-		count++;
-	}
-	if (count != compiled->map_count || compiled->seal != compiled_seal(compiled))
-		return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
-	return validation;
-}
-
-gfx_compiled_execution_result_t gfx_compiled_map_result(const gfx_compiled_stream_t *compiled, gfx_execution_result_t execution)
-{
-	gfx_compiled_execution_result_t result = {.execution = execution, .input_offset = UINT32_MAX, .input_opcode = UINT16_MAX};
-	if (result.execution.code != GFX_OK && result.execution.offset < compiled->size && result.execution.opcode != UINT16_MAX) {
-		for (uint32_t i = 0; i < compiled->map_count; i++) {
-			if (compiled->map[i].output_offset == result.execution.offset) {
-				result.input_offset = compiled->map[i].input_offset;
-				result.input_opcode = compiled->map[i].input_opcode;
-				break;
-			}
-		}
-	}
-	return result;
+	for (uint32_t i = 0; i < compiler->map_count; i++)
+		if (compiler->map[i].output_offset == output_offset)
+			return compiler->map[i].input_offset;
+	return UINT32_MAX;
 }

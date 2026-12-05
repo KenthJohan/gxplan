@@ -114,7 +114,7 @@ Records use a 4-byte padded in-process layout, not a portable wire format.
 Callers append initialized command bytes directly and define variable data in
 separate stream-local ID records. Callers provide separate non-overlapping
 input and output buffers; the compiler allocates its lookup table, workspace,
-and per-submission source maps.
+and a source map for the latest compilation.
 Compilation copies data definitions and prefix records. Input remains immutable
 during compilation; output and map remain
 immutable through execution and error reporting. Compilation failure publishes
@@ -127,13 +127,28 @@ have no originating record.
 **IMPLEMENTED**
 
 `gfx_tier1_compile` compiles the Tier 1 collection against caller-owned
-transactional pipeline state to a Tier 2 stream with the compiler and input and
-output buffers as its only arguments. Descriptors for pending outputs are
-retrieved from the compiler and their maps remain valid until retirement or
-discard; `gfx_backend_sdlgpu_execute` remains Tier 2-only. Command
-serialization does not validate the input rules; compilation validates them
-before lowering. Output records carry a source map for
-`gfx_backend_sdlgpu_execute_compiled`.
+transactional pipeline state into a Tier 2 byte buffer. Successful compilation
+commits the compiler's pipeline registry and scratch capacity. The caller must
+execute each successful output exactly once and successfully before compiling
+the next stream. The Tier 2 backend is unaware of the compiler and cannot
+enforce this ordering. External Tier 2 operations must not change the
+compiler-tracked pipelines or the reserved scratch-buffer handle.
+
+The compiler owns the latest source map; map an exact backend record offset
+with `gfx_compiler_map_error_offset` before the next compilation or reset.
+Offsets without an originating record, including stream-end failures, map to
+`UINT32_MAX`. Source payloads referenced by compiled data records remain
+borrowed and immutable until execution returns.
+
+On any backend execution error, report the backend-owned error message and
+map the offset before destroying the backend, then reset the compiler. If
+continuing, create a fresh backend and replay the startup resource stream.
+The same recovery is required if a successful compilation is abandoned.
+Compiler reset alone cannot undo backend side effects. Normal shutdown
+destroys the backend, which also releases its scratch buffer.
+
+`gfx_backend_sdlgpu_execute` remains Tier 2-only. Command serialization does
+not validate the input rules; compilation validates them before lowering.
 
 **PROPOSAL**
 

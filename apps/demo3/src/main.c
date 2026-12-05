@@ -57,7 +57,7 @@ static gfx_result_t record_frame(gfx_bytebuf_t *stream)
 	    (append_result = gfx_cmd_push(stream, &second)) != GFX_OK ||
 	    (append_result = gfx_cmd_push(stream, &first)) != GFX_OK ||
 	    (append_result = gfx_cmd_push(stream, &end)) != GFX_OK) {
-		stream->offset = 0;
+		gfx_bytebuf_reset(stream);
 		return append_result;
 	}
 	return GFX_OK;
@@ -89,40 +89,41 @@ int main(void)
 	uint8_t                output_bytes[1024];
 	gfx_bytebuf_t          input  = {.buf = input_bytes, .capacity = sizeof(input_bytes)};
 	gfx_bytebuf_t          output = {.buf = output_bytes, .capacity = sizeof(output_bytes)};
-	gfx_compiled_stream_t  compiled;
 	gfx_tier1_pipeline_state_t pipelines[32], pipeline_staging[32];
 	gfx_layout_id_t data_layout_ids[2];
 	gfx_tier1_compiler_t compiler;
-	if (gfx_tier1_compiler_init(&compiler, pipelines, pipeline_staging, 32, data_layout_ids, 2, 100, 1, 1) != GFX_OK) {
+	if (gfx_tier1_compiler_init(&compiler, pipelines, pipeline_staging, 32, data_layout_ids, 2, 100) != GFX_OK) {
 		fprintf(stderr, "compiler initialization failed\n");
 		return 1;
 	}
 	if (record_pipeline_state(&input) != GFX_OK) {
 		fprintf(stderr, "pipeline setup recording failed\n");
-		return 1;
+		goto fail;
 	}
 
 	gfx_result_t recorded = record_frame(&input);
 	if (recorded != GFX_OK) {
 		fprintf(stderr, "recording failed: %d\n", recorded);
-		return 1;
+		goto fail;
 	}
 	gfx_result_t code = gfx_tier1_compile(&compiler, &input, &output);
 	gfx_validation_result_t result = compiler.last_result;
 	if (code != GFX_OK) {
 		fprintf(stderr, "compile failed: code=%d input_offset=%" PRIu32 " opcode=0x%02x\n", result.code, result.offset, result.opcode);
-		return 1;
-	}
-	if (gfx_tier1_compiler_get_compiled(&compiler, &output, &compiled) != GFX_OK) {
-		fprintf(stderr, "compiled descriptor unavailable\n");
-		return 1;
+		goto fail;
 	}
 	print_stream("Recorded Tier 1 input:", input.buf, input.offset);
-	print_stream("Compiled Tier 2 output (validated; not executed):", compiled.bytes, compiled.size);
+	print_stream("Compiled Tier 2 output (validated; not executed):", output.buf, output.offset);
 	puts("Source map:");
-	for (uint32_t i = 0; i < compiled.map_count; i++)
-		printf("  output=%" PRIu32 " -> input=%" PRIu32 " %s\n", compiled.map[i].output_offset, compiled.map[i].input_offset, opcode_name(compiled.map[i].input_opcode));
-	if (gfx_tier1_compiler_destroy(&compiler) != GFX_OK)
+	for (uint32_t i = 0; i < compiler.map_count; i++)
+		printf("  output=%" PRIu32 " -> input=%" PRIu32 " %s\n", compiler.map[i].output_offset, compiler.map[i].input_offset, opcode_name(compiler.map[i].input_opcode));
+	if (gfx_tier1_compiler_destroy(&compiler) != GFX_OK) {
+		fprintf(stderr, "compiler destruction failed\n");
 		return 1;
+	}
 	return 0;
+fail:
+	if (gfx_tier1_compiler_destroy(&compiler) != GFX_OK)
+		fprintf(stderr, "compiler destruction failed\n");
+	return 1;
 }

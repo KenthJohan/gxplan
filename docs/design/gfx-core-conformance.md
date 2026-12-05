@@ -88,12 +88,12 @@ record's offset and opcode, except invalid table arguments, which report offset
 zero and `UINT16_MAX`.
 
 Compilation MUST reset the supplied output before use and MUST publish output
-and compiler-owned submission metadata only on success. On failure the output
+and its compiler-owned source map only on success. On failure the output
 MUST be logically empty, except when unusable or overlapping storage is rejected
-before modification. The compiler allocates temporary workspace and a separate
-source map and descriptor for each pending output. The caller MUST keep each
-output and borrowed payload immutable until that submission is executed or
-discarded; its source map remains valid only until retirement or discard.
+before modification. The compiler allocates temporary workspace and keeps only
+the latest source map. The caller MUST keep output and borrowed payload
+immutable through execution. The map is invalidated on the next compilation
+after argument and storage checks succeed, or on compiler reset or destruction.
 
 A backend-owned diagnostic message MUST remain valid until the next operation on that backend, unless an implementation defines a longer lifetime.
 
@@ -309,13 +309,13 @@ support. Unknown Tier 1 opcodes remain unsupported.
 
 ## 12. Tier 1 lowering
 
-Tier 1 compilation MUST make no backend calls. Managed compilation is
+Tier 1 compilation MUST make no backend calls. Compilation is
 stateful: it stages pipeline registry changes and scratch high-water growth,
 publishing those changes only after the complete Tier 2 stream and source map
 have been produced and validated.
 
 The ordered prefix is copied unchanged and interleaved data descriptors are
-copied before generated frames. For transient draws the managed session reserves one unused nonzero buffer
+copied before generated frames. For transient draws the compiler reserves one unused nonzero buffer
 handle across submissions. The first transient submission creates the buffer;
 later submissions reuse it, and growth emits an ordered destroy/create before
 frame execution at the four-byte-aligned high-water capacity. Each source blob
@@ -325,7 +325,7 @@ mapped upload storage, adding up to three zero padding bytes where required for
 GPU upload alignment. The compiled command stream contains no copy of payload
 bytes. Input commands MUST NOT create, destroy, upload to, or bind the reserved
 buffer. Bind offsets identify packed blobs; `first_vertex` remains local to
-each blob and MUST NOT be divided by stride. Managed transient bindings may
+each blob and MUST NOT be divided by stride. Transient bindings may
 specify zero expected stride because the compiler validates against the
 authoritative pipeline registry.
 
@@ -343,21 +343,16 @@ pipeline. Destroy/recreate in one stream is valid. For transient draws,
 `(first_vertex + vertex_count) * pipeline.vertex_stride` MUST fit in the
 exact data length using checked 64-bit arithmetic; the pipeline stride MUST be
 nonzero and valid. Compilation failures MUST leave the committed registry,
-scratch capacity, sequence, and pending-submission count unchanged.
+scratch capacity unchanged.
 
-Each managed compiler is paired with exactly one initially empty backend.
-Successful compiles receive a session identity, epoch, and monotonically
-increasing sequence outside the Tier 2 bytes. Managed execution accepts each
-descriptor once, in FIFO order, and retires it only after successful execution
-(including a successfully skipped frame). Replay, cancellation, drop detected
-by sequence mismatch, or execution/preflight failure invalidates the session.
-Invalidation discards pending compiler-owned submission metadata; after an
-invalidation the compiler can be destroyed. A standalone compiler may discard
-its pending metadata on destruction.
-Closing with pending submissions is an error. Recovery requires recreating
-both compiler and backend from an empty state; optimistic registry state MUST
-NOT be represented as backend state after failure. Direct unmanaged Tier 2
-execution remains available on independent backends.
+The caller MUST execute each successful output exactly once and successfully,
+including any stream-end flush, before compiling the next submission. The
+backend remains unaware of the compiler and cannot enforce this contract.
+The caller MUST NOT alter compiler-tracked pipeline or scratch state via
+independent Tier 2 commands. If an output is abandoned or execution fails,
+the caller MUST destroy the backend and reset the compiler before reuse.
+To continue, the caller creates a fresh backend and replays its startup
+resource stream. Direct Tier 2 execution remains available independently.
 
 The compiler emits windows in
 ascending window ID order, one complete frame per window, and passes within
@@ -393,31 +388,20 @@ If lowering or final Tier 2 validation fails after storage arguments have been
 accepted:
 
 - no output stream MUST remain logically published;
-- no descriptor or source map MUST be published for the failed submission.
+- no source map MUST be published for the failed submission.
 
 Invalid overlapping or otherwise unusable storage ranges MAY be rejected
 before modifying output storage.
 
 ## 13. Compiled Tier 1 execution
 
-Before executing a compiled Tier 1 stream, gfx MUST validate:
-
-- the compiled descriptor;
-- compiled Tier 2 structure;
-- source-map shape and input bounds;
-- map entries against output record offsets; and
-- compiled seal or mutation state.
-
-A descriptor mutation MUST fail with `GFX_ERROR_INVALID_ARGUMENT` and MUST NOT call backend execution.
-
-When runtime execution fails at a Tier 2 offset present in the source map, the returned result MUST identify:
-
-- the mapped Tier 1 input offset; and
-- the mapped Tier 1 input opcode.
-
-When no source mapping exists, such as an end-stream failure, Tier 1 origin fields MUST be `UINT32_MAX` and `UINT16_MAX`, respectively.
-
-The accidental-mutation seal is integrity support for descriptor use. It is NOT authentication or cryptographic signing.
+The caller executes the output through the ordinary Tier 2 execution API.
+The backend validates the Tier 2 stream and reports failures in Tier 2
+coordinates without depending on Tier 1. The caller MUST keep the output
+unchanged through execution and use the compiler's latest map before the next
+compilation or reset to find the originating Tier 1 offset. An offset without a
+mapped record, such as a stream-end failure, maps to `UINT32_MAX`. The map also
+retains the input opcode for diagnostics.
 
 ## 14. Result codes and diagnostic precedence
 

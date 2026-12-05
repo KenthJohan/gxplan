@@ -23,6 +23,11 @@ typedef struct {
 	uint32_t    size; ///< Number of bytes in data.
 } gfx_bytebuf_span_t;
 
+/** Clear the contents logically without changing storage or capacity.
+ * The buffer must be non-NULL.
+ */
+void gfx_bytebuf_reset(gfx_bytebuf_t *buffer);
+
 /** Append bytes to caller-owned storage.
  * @param buffer Destination buffer.
  * @param data Source bytes; may be NULL when size is zero.

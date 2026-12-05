@@ -157,7 +157,9 @@ void GfxValidator_test_bytebuf_append(void)
 	test_assert(gfx_bytebuf_appendv(&buffer, overflow, 2) == GFX_ERROR_SIZE_OVERFLOW);
 	test_assert(buffer.offset == sizeof(bytes) && memcmp(bytes, before, sizeof(bytes)) == 0);
 
-	buffer.offset = 0;
+	gfx_bytebuf_reset(&buffer);
+	test_assert(buffer.offset == 0 && buffer.buf == bytes && buffer.capacity == sizeof(bytes));
+	test_assert(memcmp(bytes, before, sizeof(bytes)) == 0);
 	spans[1].size = 1;
 	test_assert(gfx_bytebuf_appendv(&buffer, spans, 3) == GFX_ERROR_INVALID_ARGUMENT);
 	test_assert(buffer.offset == 0 && memcmp(bytes, before, sizeof(bytes)) == 0);

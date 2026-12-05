@@ -1,12 +1,10 @@
 #ifndef GFX_TIER1_H
 #define GFX_TIER1_H
 
-#include "gfx_backend.h"
 #include "gfx_stream.h"
 
 /** @file
- *  Tier 1 high-level command types, validation, compilation, and
- *  compiled execution helpers.
+ *  Tier 1 high-level command types, validation, and compilation.
  */
 
 #ifdef __cplusplus
@@ -32,7 +30,12 @@ typedef struct {
 	gfx_layout_id_t layout_id; ///< Optional caller-defined vertex layout identity.
 } gfx_tier1_pipeline_state_t;
 
-typedef struct gfx_tier1_submission gfx_tier1_submission_t;
+/** Mapping from one compiled output record to its originating Tier 1 record. */
+typedef struct {
+	uint32_t output_offset;
+	uint32_t input_offset;
+	uint16_t input_opcode;
+} gfx_source_map_entry_t;
 
 /** Stateful Tier 1 compiler. Registry storage is caller-owned and indexed by handle. */
 typedef struct {
@@ -41,17 +44,13 @@ typedef struct {
 	uint32_t pipeline_capacity; ///< Number of registry entries; handle must be less.
 	gfx_layout_id_t *data_layout_ids; ///< Caller-owned layout IDs indexed by data ID.
 	uint32_t data_layout_capacity; ///< Number of data layout entries.
-	gfx_handle_t scratch_buffer_id; ///< Session-reserved transient vertex buffer.
+	gfx_handle_t scratch_buffer_id; ///< Reserved transient vertex buffer.
 	uint32_t scratch_capacity; ///< Persistent high-water allocation size.
-	uint64_t session_id; ///< Nonzero identity shared with the managed backend session.
-	uint64_t epoch; ///< Nonzero backend/compiler generation.
-	uint64_t next_sequence; ///< Sequence assigned to the next successful compilation.
-	uint32_t pending_submissions; ///< Compiled streams not yet successfully executed.
-	gfx_tier1_submission_t *submissions; ///< Compiler-owned pending submission metadata.
+	gfx_source_map_entry_t *map; ///< Compiler-owned source map for the latest successful compile.
+	uint32_t map_count; ///< Number of source-map entries.
+	uint32_t map_capacity; ///< Allocated source-map entries.
 	gfx_validation_result_t last_result; ///< Diagnostic for the most recent compilation.
-	bool managed; ///< Compiler is paired with a backend.
 	bool initialized; ///< True after successful initialization.
-	bool invalid; ///< True after a managed execution failure or cancellation.
 } gfx_tier1_compiler_t;
 
 /** Payload for #GFX_OP_HL_TYPED_DATA. It shares LL_DATA's stream-local ID space. */
@@ -141,46 +140,24 @@ typedef struct {
  */
 gfx_validation_result_t gfx_tier1_workspace_size(const void *input, uint32_t size, gfx_tier1_workspace_size_t *required);
 
-/** Mapping from one compiled output record to its originating Tier 1 record. */
-typedef struct {
-	uint32_t output_offset; ///< Byte offset of the compiled record in the output stream.
-	uint32_t input_offset;  ///< Byte offset of the originating record in the Tier 1 input stream.
-	uint16_t input_opcode;  ///< Opcode of the originating Tier 1 record.
-} gfx_source_map_entry_t;
-
-/** Caller-owned, immutable view of a compiled Tier 2 stream.
- *
- * The output bytes and map must remain unchanged together. The seal detects
- * accidental mutation; it is not an authentication mechanism.
- */
-typedef struct {
-	const uint8_t                *bytes;      ///< Compiled Tier 2 stream bytes.
-	uint32_t                      size;       ///< Size of #bytes in bytes.
-	const gfx_source_map_entry_t *map;        ///< Source map entries corresponding to compiled records.
-	uint32_t                      map_count;  ///< Number of entries in #map.
-	uint32_t                      input_size; ///< Size of the original Tier 1 input stream in bytes.
-	uint64_t                      seal;       ///< Accidental-mutation seal over the stream and source map.
-	uint64_t                      session_id; ///< Managed compiler/backend session identity.
-	uint64_t                      epoch;      ///< Managed backend/compiler generation.
-	uint64_t                      sequence;   ///< Unique FIFO execution sequence.
-} gfx_compiled_stream_t;
-
 /** Initialize compiler state over caller-owned pipeline registry storage.
- * The registry is cleared and handle zero remains unused. A managed session
- * requires a nonzero scratch handle, session identity, and epoch.
+ * The registry is cleared, handle zero remains unused, and the nonzero scratch
+ * buffer handle is reserved for the compiler.
  */
-gfx_result_t gfx_tier1_compiler_init(gfx_tier1_compiler_t *compiler, gfx_tier1_pipeline_state_t *pipelines, gfx_tier1_pipeline_state_t *pipeline_staging, uint32_t pipeline_capacity, gfx_layout_id_t *data_layout_ids, uint32_t data_layout_capacity, gfx_handle_t scratch_buffer_id, uint64_t session_id, uint64_t epoch);
+gfx_result_t gfx_tier1_compiler_init(gfx_tier1_compiler_t *compiler, gfx_tier1_pipeline_state_t *pipelines, gfx_tier1_pipeline_state_t *pipeline_staging, uint32_t pipeline_capacity, gfx_layout_id_t *data_layout_ids, uint32_t data_layout_capacity, gfx_handle_t scratch_buffer_id);
 
-/** Destroy compiler state and discard unexecuted metadata. An active managed
- * session must be closed or invalidated first. */
+/** Reset compiler state while preserving its configuration and storage.
+ * The associated backend must have been destroyed before reset.
+ */
+gfx_result_t gfx_compiler_reset(gfx_tier1_compiler_t *compiler);
+
+/** Destroy compiler state and release compiler-owned metadata. */
 gfx_result_t gfx_tier1_compiler_destroy(gfx_tier1_compiler_t *compiler);
 
-/** Execution result plus the originating Tier 1 record on failure. */
-typedef struct {
-	gfx_execution_result_t execution;    ///< Underlying Tier 2 execution result.
-	uint32_t               input_offset; ///< Originating input offset, or UINT32_MAX when none exists.
-	uint16_t               input_opcode; ///< Originating input opcode, or UINT16_MAX when none exists.
-} gfx_compiled_execution_result_t;
+/** Map an exact output record offset to the input offset, or UINT32_MAX.
+ * The compiler must be initialized and its source map must not be modified.
+ */
+uint32_t gfx_compiler_map_error_offset(const gfx_tier1_compiler_t *compiler, uint32_t output_offset);
 
 /** Validate a complete Tier 1 stream.
  *
@@ -203,37 +180,23 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
 /** Compile a Tier 1 stream into an executable Tier 2 stream.
  *
  * Input, output bytes, and their metadata must not overlap. Input must
- * remain unchanged until compilation returns. Output and map must remain
- * unchanged until execution and error handling complete. Transient source data
+ * remain unchanged until compilation returns. Output must remain unchanged
+ * until execution completes. Transient source data
  * is referenced by generated uploads at compiler-computed scratch-buffer
  * offsets; payload bytes are not copied into the compiled command stream.
  * Borrowed source memory must remain valid and immutable through execution.
  * Generated scratch records map to the earliest input transient draw.
- * Scratch and per-submission metadata are allocated by the compiler.
- * A pending output buffer must remain unchanged and disjoint from subsequent
- * compilations until it is executed or the compiler is discarded.
+ * The caller must execute each successful output exactly once and successfully
+ * before the next compilation. On execution failure or abandonment, destroy
+ * the backend and reset the compiler before reuse. External Tier 2 operations
+ * must not change compiler-tracked pipeline or scratch-buffer state.
+ * A compile attempt invalidates the previous source map once argument and
+ * storage checks succeed; early argument or alias errors leave it unchanged.
  * On failure, output is logically empty except when invalid storage aliases
  * are rejected before modification. Details are available in last_result
  * unless the compiler or its storage aliases an argument.
  */
 gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf_t *in_stream, gfx_bytebuf_t *out_stream);
-
-/** Copy the descriptor for a pending output. Its map remains compiler-owned
- * and is valid until the submission is executed or discarded. */
-gfx_result_t gfx_tier1_compiler_get_compiled(const gfx_tier1_compiler_t *compiler, const gfx_bytebuf_t *out_stream, gfx_compiled_stream_t *compiled);
-
-/** Validate a compiled descriptor, its stream, source map, and seal.
- *
- * @param compiled Compiled stream descriptor to validate and execute.
- * @param table Caller-owned, non-overlapping data-ID scratch table.
- * @return Validation status and location in the compiled stream.
- */
-gfx_validation_result_t gfx_compiled_validate(const gfx_compiled_stream_t *compiled, gfx_data_table_t table);
-
-/** Map an execution result to its Tier 1 source. The descriptor must have
- * passed gfx_compiled_validate and remain unchanged.
- */
-gfx_compiled_execution_result_t gfx_compiled_map_result(const gfx_compiled_stream_t *compiled, gfx_execution_result_t execution);
 
 #ifdef __cplusplus
 }

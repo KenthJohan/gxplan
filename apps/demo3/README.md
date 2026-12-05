@@ -3,13 +3,11 @@
 This CPU-only demo uses the narrow v1 `gfx` contract described in
 [the opcode design note](../../docs/design/opcode-layers.md).
 
-The demo records a mixed input stream containing a low-level frame boundary,
-one high-level color pass, and two ordered non-indexed draws. It then
-lowers the pass to `GFX_OP_LL_PASS_BEGIN` / `GFX_OP_LL_PASS_END`; each draw
-becomes a pipeline bind, vertex-buffer bind in slot zero, and non-indexed draw.
-The low-level frame boundaries pass through unchanged. The resulting stream is
-validated by the existing Tier 2 validator and both streams and the source map
-are printed.
+The demo records pipeline definitions followed by two high-level color passes
+and three ordered non-indexed draws. The compiler groups draws by window and
+lowers each pass to `GFX_OP_LL_PASS_BEGIN` / `GFX_OP_LL_PASS_END`, with
+pipeline and vertex-buffer bindings and non-indexed draws. It prints both
+streams and the compiler's source map without executing the output.
 
 Resources named by the sample draw are assumed to have been created earlier;
 the demo checks stream structure and lowering, not resource existence or GPU

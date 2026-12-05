@@ -1,5 +1,5 @@
 #include <gfx/gfx_backend_sdlgpu.h>
-#include "../gfx_tier1_internal.h"
+#include <gfx/gfx_stream.h>
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -65,11 +65,6 @@ typedef struct gfx_backend_sdlgpu {
 	bool                  acquired;
 	bool                  skipped;
 	bool                  failed;
-	bool                  managed;
-	bool                  managed_invalid;
-	uint64_t              managed_session_id;
-	uint64_t              managed_epoch;
-	uint64_t              managed_next_sequence;
 	char                  error[512];
 } sdl_backend_t;
 
@@ -761,10 +756,6 @@ gfx_execution_result_t gfx_backend_sdlgpu_execute(gfx_backend_sdlgpu_t *backend,
 		result.code = GFX_ERROR_INVALID_ARGUMENT;
 		return result;
 	}
-	if (((sdl_backend_t *)backend)->managed) {
-		result.code = GFX_ERROR_INVALID_ORDER;
-		return result;
-	}
 	gfx_validation_result_t validation = gfx_validate_stream(stream, size, table);
 	if (validation.code != GFX_OK) {
 		result.code = validation.code;
@@ -773,169 +764,6 @@ gfx_execution_result_t gfx_backend_sdlgpu_execute(gfx_backend_sdlgpu_t *backend,
 		return result;
 	}
 	return execute_validated(backend, stream, size, table);
-}
-
-gfx_compiled_execution_result_t gfx_backend_sdlgpu_execute_compiled(gfx_backend_sdlgpu_t *backend, const gfx_compiled_stream_t *compiled, gfx_data_table_t table)
-{
-	gfx_validation_result_t validation = gfx_compiled_validate(compiled, table);
-	if (validation.code != GFX_OK) {
-		gfx_compiled_execution_result_t result = {
-			.execution = {.code = validation.code, .offset = validation.offset, .opcode = validation.opcode},
-			.input_offset = UINT32_MAX, .input_opcode = UINT16_MAX
-		};
-		return result;
-	}
-	if (!backend) {
-		gfx_compiled_execution_result_t result = {
-			.execution = {.code = GFX_ERROR_INVALID_ARGUMENT, .opcode = UINT16_MAX},
-			.input_offset = UINT32_MAX, .input_opcode = UINT16_MAX
-		};
-		return result;
-	}
-	if (((sdl_backend_t *)backend)->managed) {
-		gfx_compiled_execution_result_t result = {
-			.execution = {.code = GFX_ERROR_INVALID_ORDER, .opcode = UINT16_MAX},
-			.input_offset = UINT32_MAX, .input_opcode = UINT16_MAX
-		};
-		return result;
-	}
-	return gfx_compiled_map_result(compiled, execute_validated(backend, compiled->bytes, compiled->size, table));
-}
-
-static bool backend_is_empty(const sdl_backend_t *ctx)
-{
-	if (ctx->command || ctx->pass || ctx->upload_command || ctx->copy_pass || ctx->frame_window ||
-	    ctx->failed || ctx->acquired || ctx->skipped)
-		return false;
-	for (uint32_t i = 1; i < GFX_BACKEND_SDLGPU_MAX_HANDLES; i++)
-		if (ctx->windows[i].window || ctx->textures[i].texture || ctx->textures[i].owner_window ||
-		    ctx->buffers[i].buffer || ctx->shaders[i].shader || ctx->pipelines[i].pipeline)
-			return false;
-	return true;
-}
-
-static void managed_invalidate(gfx_managed_session_t *session)
-{
-	if (!session || !session->backend || !session->compiler)
-		return;
-	sdl_backend_t *ctx = (sdl_backend_t *)session->backend;
-	ctx->managed_invalid = true;
-	session->compiler->invalid = true;
-	gfx_tier1_discard_submissions(session->compiler);
-	session->active = false;
-}
-
-gfx_result_t gfx_backend_sdlgpu_managed_session_init(gfx_managed_session_t *session, gfx_backend_sdlgpu_t *backend, gfx_tier1_compiler_t *compiler)
-{
-	if (!session || !backend || !compiler || !compiler->initialized || compiler->invalid ||
-	    compiler->pending_submissions || compiler->next_sequence != 1)
-		return GFX_ERROR_INVALID_ARGUMENT;
-	sdl_backend_t *ctx = (sdl_backend_t *)backend;
-	if (ctx->managed || !backend_is_empty(ctx))
-		return GFX_ERROR_INVALID_ORDER;
-	for (uint32_t i = 1; i < compiler->pipeline_capacity; i++)
-		if (compiler->pipelines[i].alive)
-			return GFX_ERROR_INVALID_ORDER;
-	if (compiler->scratch_capacity)
-		return GFX_ERROR_INVALID_ORDER;
-	if (compiler->managed || !valid_handle(compiler->scratch_buffer_id))
-		return GFX_ERROR_INVALID_ARGUMENT;
-	ctx->managed = true;
-	ctx->managed_invalid = false;
-	ctx->managed_session_id = compiler->session_id;
-	ctx->managed_epoch = compiler->epoch;
-	ctx->managed_next_sequence = 1;
-	compiler->managed = true;
-	*session = (gfx_managed_session_t){
-		.backend = backend, .compiler = compiler, .next_sequence = 1, .active = true
-	};
-	return GFX_OK;
-}
-
-gfx_compiled_execution_result_t gfx_backend_sdlgpu_managed_execute(gfx_managed_session_t *session, const gfx_compiled_stream_t *compiled, gfx_data_table_t table)
-{
-	gfx_compiled_execution_result_t result = {
-		.execution = {.code = GFX_ERROR_INVALID_ARGUMENT, .opcode = UINT16_MAX},
-		.input_offset = UINT32_MAX, .input_opcode = UINT16_MAX
-	};
-	if (!session || !session->backend || !session->compiler || !session->active)
-		return result;
-	if (!compiled) {
-		managed_invalidate(session);
-		return result;
-	}
-	sdl_backend_t *ctx = (sdl_backend_t *)session->backend;
-	if (!ctx->managed || ctx->managed_invalid || session->compiler->invalid ||
-	    compiled->session_id != ctx->managed_session_id || compiled->epoch != ctx->managed_epoch ||
-	    compiled->sequence != session->next_sequence || compiled->sequence != ctx->managed_next_sequence ||
-	    !session->compiler->pending_submissions || !session->compiler->submissions ||
-	    compiled->bytes != session->compiler->submissions->compiled.bytes ||
-	    compiled->seal != session->compiler->submissions->compiled.seal) {
-		result.execution.code = GFX_ERROR_INVALID_ORDER;
-		managed_invalidate(session);
-		return result;
-	}
-	gfx_validation_result_t validation = gfx_compiled_validate(compiled, table);
-	if (validation.code != GFX_OK) {
-		result.execution.code = validation.code;
-		result.execution.offset = validation.offset;
-		result.execution.opcode = validation.opcode;
-		managed_invalidate(session);
-		return result;
-	}
-	result = gfx_compiled_map_result(compiled, execute_validated(session->backend, compiled->bytes, compiled->size, table));
-	if (result.execution.code != GFX_OK) {
-		managed_invalidate(session);
-		return result;
-	}
-	session->next_sequence++;
-	ctx->managed_next_sequence++;
-	gfx_tier1_retire_submission(session->compiler);
-	return result;
-}
-
-gfx_result_t gfx_backend_sdlgpu_managed_cancel(gfx_managed_session_t *session)
-{
-	if (!session || !session->active || !session->backend || !session->compiler)
-		return GFX_ERROR_INVALID_ARGUMENT;
-	managed_invalidate(session);
-	return GFX_OK;
-}
-
-gfx_result_t gfx_backend_sdlgpu_managed_session_close(gfx_managed_session_t *session)
-{
-	if (!session || !session->backend || !session->compiler)
-		return GFX_ERROR_INVALID_ARGUMENT;
-	if (!session->active)
-		return GFX_ERROR_INVALID_ORDER;
-	sdl_backend_t *ctx = (sdl_backend_t *)session->backend;
-	gfx_tier1_compiler_t *compiler = session->compiler;
-	if (!ctx->managed || ctx->managed_invalid || compiler->invalid)
-		return GFX_ERROR_INVALID_ORDER;
-	if (compiler->pending_submissions) {
-		managed_invalidate(session);
-		return GFX_ERROR_INVALID_ORDER;
-	}
-	if (compiler->scratch_capacity) {
-		cmd_buffer_destroy_t destroy = {
-			.header = {.opcode = GFX_OP_LL_BUFFER_DESTROY, .byte_size = sizeof(destroy)},
-			.buffer_id = compiler->scratch_buffer_id
-		};
-		gfx_execution_result_t execution = execute_validated(session->backend, &destroy, sizeof(destroy), (gfx_data_table_t){0});
-		if (execution.code != GFX_OK) {
-			managed_invalidate(session);
-			return execution.code;
-		}
-		compiler->scratch_capacity = 0;
-	}
-	if (!backend_is_empty(ctx)) {
-		managed_invalidate(session);
-		return GFX_ERROR_INVALID_ORDER;
-	}
-	ctx->managed = false;
-	compiler->managed = false;
-	session->active = false;
-	return GFX_OK;
 }
 
 void gfx_backend_sdlgpu_destroy(gfx_backend_sdlgpu_t *backend)

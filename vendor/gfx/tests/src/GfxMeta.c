@@ -427,14 +427,12 @@ void GfxMeta_test_print_compiled(void)
 	gfx_data_table_t table = {entries, 64};
 	uint32_t passes[2], draws[2];
 	gfx_tier1_workspace_t work = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 2};
-	gfx_source_map_entry_t map[64];
-	gfx_compiled_stream_t compiled;
-	gfx_validation_result_t v = gfx_test_tier1_compile(in.buf, in.offset, &out, map, 64, &compiled, table, work);
+	gfx_validation_result_t v = gfx_test_tier1_compile(in.buf, in.offset, &out, table, work);
 	test_assert(v.code == GFX_OK);
 
 	static char printed[8192];
 	uint32_t n;
-	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_ABBREVIATE, printed, sizeof(printed), &n) == GFX_OK);
+	test_assert(gfx_meta_print_compiled(&reg, &out, &gfx_test_compiler_state, GFX_META_PRINT_ABBREVIATE, printed, sizeof(printed), &n) == GFX_OK);
 	test_assert(strstr(printed, "# from ") == NULL);
 	test_assert(strstr(printed, "# record @") == NULL);
 	test_assert(strstr(printed, "FRAME_BEGIN window_id=1") != NULL);
@@ -466,7 +464,7 @@ void GfxMeta_test_print_compiled(void)
 	                           printed, sizeof(printed), &n) == GFX_OK);
 	vertex_attrs = strstr(printed, "vertex_attr [");
 	test_assert(vertex_attrs && strstr(vertex_attrs, "vertex_attr [\n    {location=0 format=FLOAT2 offset=0}\n]"));
-	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_ABBREVIATE | GFX_META_PRINT_PAD_OPNAMES,
+	test_assert(gfx_meta_print_compiled(&reg, &out, &gfx_test_compiler_state, GFX_META_PRINT_ABBREVIATE | GFX_META_PRINT_PAD_OPNAMES,
 	                                    printed, sizeof(printed), &n) == GFX_OK);
 	char *frame_begin = strstr(printed, "FRAME_BEGIN");
 	char *pass_begin = strstr(printed, "PASS_BEGIN");
@@ -487,15 +485,15 @@ void GfxMeta_test_print_compiled(void)
 	test_assert(frame_field - frame_begin == pass_field - pass_begin);
 	test_assert(frame_field - frame_begin == draw_field - draw);
 	test_assert(frame_field - frame_begin == data_value - data_record);
-	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_ABBREVIATE | GFX_META_PRINT_COMMENTS, printed, sizeof(printed), NULL) == GFX_OK);
+	test_assert(gfx_meta_print_compiled(&reg, &out, &gfx_test_compiler_state, GFX_META_PRINT_ABBREVIATE | GFX_META_PRINT_COMMENTS, printed, sizeof(printed), NULL) == GFX_OK);
 	test_assert(strstr(printed, "# from DRAW_PACKET @") != NULL);
 	test_assert(strstr(printed, "# from PASS_DEFINE @") != NULL);
 	test_assert(strstr(printed, "# record @0\n") != NULL);
 	test_assert(strstr(printed, "...(20 bytes)") != NULL);
-	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_ABBREVIATE, printed, 16, &n) == GFX_ERROR_CAPACITY_EXCEEDED);
+	test_assert(gfx_meta_print_compiled(&reg, &out, &gfx_test_compiler_state, GFX_META_PRINT_ABBREVIATE, printed, 16, &n) == GFX_ERROR_CAPACITY_EXCEEDED);
 
 	/* The compiled text is valid input too. */
-	test_assert(gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_COMMENTS, printed, sizeof(printed), NULL) == GFX_OK);
+	test_assert(gfx_meta_print_compiled(&reg, &out, &gfx_test_compiler_state, GFX_META_PRINT_COMMENTS, printed, sizeof(printed), NULL) == GFX_OK);
 	uint8_t reparsed[4096];
 	gfx_bytebuf_t again = {reparsed, 0, sizeof(reparsed)};
 	test_assert(parse_text(&reg, printed, &again, &err, NULL, NULL) == GFX_OK);

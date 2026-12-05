@@ -59,10 +59,9 @@ int main(int argc, char **argv)
 	}
 
 	gfx_bytebuf_t           out   = {out_bytes, 0, sizeof out_bytes};
-	gfx_compiled_stream_t   compiled;
 	gfx_tier1_compiler_t compiler;
 	gfx_result_t initialized = gfx_tier1_compiler_init(&compiler, pipelines, pipeline_staging, 2048,
-		data_layout_ids, 64, 100, 1, 1);
+		data_layout_ids, 64, 100);
 	if (initialized != GFX_OK) {
 		fprintf(stderr, "%s: compiler initialization failed (code %d)\n", path, initialized);
 		return 1;
@@ -72,20 +71,32 @@ int main(int argc, char **argv)
 	if (code != GFX_OK) {
 		fprintf(stderr, "%s:%u: validation failed (code %d, opcode %u)\n", path,
 		gfx_meta_line_for_offset(st.lines, st.line_count, v.offset), v.code, v.opcode);
-		return 1;
-	}
-	if (gfx_tier1_compiler_get_compiled(&compiler, &out, &compiled) != GFX_OK) {
-		fprintf(stderr, "%s: compiled descriptor unavailable\n", path);
+		if (gfx_tier1_compiler_destroy(&compiler) != GFX_OK)
+			fprintf(stderr, "compiler destruction failed\n");
 		return 1;
 	}
 
 	printf("=== Tier 1 (parsed from %s) ===\n", path);
-	gfx_meta_print(&reg, in.buf, in.offset, GFX_META_PRINT_FULL|GFX_META_PRINT_COLOR|GFX_META_PRINT_PAD_OPNAMES, printed, sizeof printed, NULL);
+	code = gfx_meta_print(&reg, in.buf, in.offset, GFX_META_PRINT_FULL|GFX_META_PRINT_COLOR|GFX_META_PRINT_PAD_OPNAMES, printed, sizeof printed, NULL);
+	if (code != GFX_OK) {
+		fprintf(stderr, "%s: Tier 1 printing failed (code %d)\n", path, code);
+		if (gfx_tier1_compiler_destroy(&compiler) != GFX_OK)
+			fprintf(stderr, "compiler destruction failed\n");
+		return 1;
+	}
 	fputs(printed, stdout);
 	printf("\n=== Tier 2 (compiled) ===\n");
-	gfx_meta_print_compiled(&reg, &compiled, GFX_META_PRINT_FULL|GFX_META_PRINT_COLOR|GFX_META_PRINT_PAD_OPNAMES, printed, sizeof printed, NULL);
-	fputs(printed, stdout);
-	if (gfx_tier1_compiler_destroy(&compiler) != GFX_OK)
+	code = gfx_meta_print_compiled(&reg, &out, &compiler, GFX_META_PRINT_FULL|GFX_META_PRINT_COLOR|GFX_META_PRINT_PAD_OPNAMES, printed, sizeof printed, NULL);
+	if (code != GFX_OK) {
+		fprintf(stderr, "%s: Tier 2 printing failed (code %d)\n", path, code);
+		if (gfx_tier1_compiler_destroy(&compiler) != GFX_OK)
+			fprintf(stderr, "compiler destruction failed\n");
 		return 1;
+	}
+	fputs(printed, stdout);
+	if (gfx_tier1_compiler_destroy(&compiler) != GFX_OK) {
+		fprintf(stderr, "compiler destruction failed\n");
+		return 1;
+	}
 	return 0;
 }

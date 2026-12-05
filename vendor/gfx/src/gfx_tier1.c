@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 static gfx_result_t array_bytes(uint32_t count, size_t element, size_t *bytes)
@@ -56,10 +57,10 @@ gfx_result_t gfx_tier1_workspace_check(gfx_tier1_workspace_t workspace, const vo
 	return code;
 }
 
-gfx_result_t gfx_tier1_compiler_init(gfx_tier1_compiler_t *compiler, gfx_tier1_pipeline_state_t *pipelines, gfx_tier1_pipeline_state_t *pipeline_staging, uint32_t pipeline_capacity, gfx_layout_id_t *data_layout_ids, uint32_t data_layout_capacity, gfx_handle_t scratch_buffer_id, uint64_t session_id, uint64_t epoch)
+gfx_result_t gfx_tier1_compiler_init(gfx_tier1_compiler_t *compiler, gfx_tier1_pipeline_state_t *pipelines, gfx_tier1_pipeline_state_t *pipeline_staging, uint32_t pipeline_capacity, gfx_layout_id_t *data_layout_ids, uint32_t data_layout_capacity, gfx_handle_t scratch_buffer_id)
 {
 	if (!compiler || !pipelines || !pipeline_staging || pipeline_capacity < 2 ||
-	    !data_layout_ids || !data_layout_capacity || !scratch_buffer_id || !session_id || !epoch)
+	    !data_layout_ids || !data_layout_capacity || !scratch_buffer_id)
 		return GFX_ERROR_INVALID_ARGUMENT;
 	if (pipeline_capacity > SIZE_MAX / sizeof(*pipelines) ||
 	    data_layout_capacity > SIZE_MAX / sizeof(*data_layout_ids))
@@ -95,24 +96,32 @@ gfx_result_t gfx_tier1_compiler_init(gfx_tier1_compiler_t *compiler, gfx_tier1_p
 		.data_layout_ids = data_layout_ids,
 		.data_layout_capacity = data_layout_capacity,
 		.scratch_buffer_id = scratch_buffer_id,
-		.session_id = session_id,
-		.epoch = epoch,
-		.next_sequence = 1,
 		.initialized = true
 	};
 	return GFX_OK;
 }
 
-gfx_result_t gfx_tier1_compiler_destroy(gfx_tier1_compiler_t *compiler)
+gfx_result_t gfx_compiler_reset(gfx_tier1_compiler_t *compiler)
 {
 	if (!compiler || !compiler->initialized)
 		return GFX_ERROR_INVALID_ARGUMENT;
-	if (compiler->managed && !compiler->invalid)
-		return GFX_ERROR_INVALID_ORDER;
-	gfx_tier1_discard_submissions(compiler);
+	free(compiler->map);
+	compiler->map = NULL;
+	compiler->map_count = 0;
+	compiler->map_capacity = 0;
+	compiler->scratch_capacity = 0;
+	compiler->last_result = (gfx_validation_result_t){0};
 	memset(compiler->pipelines, 0, (size_t)compiler->pipeline_capacity * sizeof(*compiler->pipelines));
 	memset(compiler->pipeline_staging, 0, (size_t)compiler->pipeline_capacity * sizeof(*compiler->pipeline_staging));
 	memset(compiler->data_layout_ids, 0, (size_t)compiler->data_layout_capacity * sizeof(*compiler->data_layout_ids));
+	return GFX_OK;
+}
+
+gfx_result_t gfx_tier1_compiler_destroy(gfx_tier1_compiler_t *compiler)
+{
+	gfx_result_t result = gfx_compiler_reset(compiler);
+	if (result != GFX_OK)
+		return result;
 	memset(compiler, 0, sizeof(*compiler));
 	return GFX_OK;
 }
@@ -365,7 +374,7 @@ static gfx_validation_result_t validate_tier2_state(const void *input, uint32_t 
 
 gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx_data_table_t table, gfx_tier1_workspace_t workspace, gfx_tier1_compiler_t *compiler)
 {
-	if (!compiler || !compiler->initialized || compiler->invalid ||
+	if (!compiler || !compiler->initialized ||
 	    !compiler->pipeline_staging || !compiler->data_layout_ids ||
 	    table.capacity > compiler->data_layout_capacity)
 		return result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);

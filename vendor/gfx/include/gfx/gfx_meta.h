@@ -245,10 +245,11 @@ typedef enum {
 gfx_result_t gfx_meta_print(const gfx_meta_registry_t *reg, const void *stream, uint32_t size, uint32_t flags,
                             char *out, uint32_t capacity, uint32_t *written);
 
-/** Print a compiled Tier 2 stream. With GFX_META_PRINT_COMMENTS, records with
- * source-map entries are preceded by comments naming their Tier 1 origins.
+/** Print the latest compiled Tier 2 stream. With GFX_META_PRINT_COMMENTS,
+ * records with source-map entries are preceded by comments naming their Tier 1
+ * origins. The stream must be the output of the compiler's latest compile.
  */
-gfx_result_t gfx_meta_print_compiled(const gfx_meta_registry_t *reg, const gfx_compiled_stream_t *compiled, uint32_t flags,
+gfx_result_t gfx_meta_print_compiled(const gfx_meta_registry_t *reg, const gfx_bytebuf_t *stream, const gfx_tier1_compiler_t *compiler, uint32_t flags,
                                      char *out, uint32_t capacity, uint32_t *written);
 
 #ifdef __cplusplus

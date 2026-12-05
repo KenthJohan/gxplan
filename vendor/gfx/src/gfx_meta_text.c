@@ -1008,17 +1008,19 @@ gfx_result_t gfx_meta_print(const gfx_meta_registry_t *reg, const void *stream, 
 	return finish(&pr, out, capacity, written, it.result.code);
 }
 
-gfx_result_t gfx_meta_print_compiled(const gfx_meta_registry_t *reg, const gfx_compiled_stream_t *compiled, uint32_t flags, char *out, uint32_t capacity, uint32_t *written)
+gfx_result_t gfx_meta_print_compiled(const gfx_meta_registry_t *reg, const gfx_bytebuf_t *stream, const gfx_tier1_compiler_t *compiler, uint32_t flags, char *out, uint32_t capacity, uint32_t *written)
 {
-	if (!reg || !compiled || (compiled->size && !compiled->bytes) || (capacity && !out) || (compiled->map_count && !compiled->map))
+	if (!reg || !stream || !compiler || !compiler->initialized ||
+	    stream->offset > stream->capacity || (stream->offset && !stream->buf) ||
+	    (capacity && !out) || (compiler->map_count && !compiler->map))
 		return GFX_ERROR_INVALID_ARGUMENT;
 	printer_t pr = {.reg = reg, .sb = {out, capacity, 0, true}, .flags = flags,
 	                .opname_width = (flags & GFX_META_PRINT_PAD_OPNAMES) ? max_opname_width(reg) : 0, .found = -1};
-	gfx_cmd_iter_t it = gfx_cmd_iter(compiled->bytes, compiled->size);
+	gfx_cmd_iter_t it = gfx_cmd_iter(stream->buf, stream->offset);
 	gfx_cmd_view_t cmd;
 	while (gfx_cmd_next(&it, &cmd)) {
-		for (uint32_t i = 0; (flags & GFX_META_PRINT_COMMENTS) && i < compiled->map_count; i++) {
-			const gfx_source_map_entry_t *m = &compiled->map[i];
+		for (uint32_t i = 0; (flags & GFX_META_PRINT_COMMENTS) && i < compiler->map_count; i++) {
+			const gfx_source_map_entry_t *m = &compiler->map[i];
 			if (m->output_offset != cmd.offset)
 				continue;
 			const gfx_meta_op_t *src = gfx_meta_op_by_opcode(reg, m->input_opcode);
@@ -1027,7 +1029,7 @@ gfx_result_t gfx_meta_print_compiled(const gfx_meta_registry_t *reg, const gfx_c
 			else
 				sb_printf(&pr.sb, "# from opcode %u @%u\n", m->input_opcode, m->input_offset);
 		}
-		print_record(&pr, &cmd, compiled->bytes, compiled->size);
+		print_record(&pr, &cmd, stream->buf, stream->offset);
 	}
 	return finish(&pr, out, capacity, written, it.result.code);
 }

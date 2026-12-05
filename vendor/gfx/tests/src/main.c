@@ -55,8 +55,8 @@ void GfxGpu_teardown(void);
 void GfxGpu_test_demo(void);
 void GfxGpu_test_tier1(void);
 void GfxGpu_test_transient(void);
-void GfxGpu_test_managed_fifo(void);
-void GfxGpu_test_managed_scratch(void);
+void GfxGpu_test_sequential_lifecycle(void);
+void GfxGpu_test_scratch_growth(void);
 void GfxGpu_test_tier1_multiple_windows(void);
 void GfxGpu_test_baseline(void);
 void GfxGpu_test_baseline_image(void);
@@ -235,12 +235,12 @@ bake_test_case GfxGpu_testcases[] = {
         GfxGpu_test_transient
     },
     {
-        "test_managed_fifo",
-        GfxGpu_test_managed_fifo
+        "test_sequential_lifecycle",
+        GfxGpu_test_sequential_lifecycle
     },
     {
-        "test_managed_scratch",
-        GfxGpu_test_managed_scratch
+        "test_scratch_growth",
+        GfxGpu_test_scratch_growth
     },
     {
         "test_tier1_multiple_windows",

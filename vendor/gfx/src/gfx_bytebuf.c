@@ -2,6 +2,11 @@
 
 #include <string.h>
 
+void gfx_bytebuf_reset(gfx_bytebuf_t *buffer)
+{
+	buffer->offset = 0;
+}
+
 gfx_result_t gfx_bytebuf_appendv(gfx_bytebuf_t *buffer, const gfx_bytebuf_span_t *spans, uint32_t count)
 {
 	uint32_t total = 0;
