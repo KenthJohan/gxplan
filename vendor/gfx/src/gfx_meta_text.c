@@ -149,8 +149,10 @@ static void write_uint(uint8_t *dst, uint32_t size, uint64_t v)
 		memcpy(dst, &b8, 1);
 	else if (size == 2)
 		memcpy(dst, &b16, 2);
-	else
+	else if (size == 4)
 		memcpy(dst, &b32, 4);
+	else
+		memcpy(dst, &v, 8);
 }
 
 static gfx_result_t parse_integer(parser_t *ps, const char *token, bool is_signed, uint32_t size, uint64_t *out)
@@ -490,7 +492,7 @@ static gfx_result_t run_struct(parser_t *ps, const gfx_meta_pop_t *blk, uint8_t 
 	}
 }
 
-static gfx_result_t parse_data_command(parser_t *ps)
+static gfx_result_t parse_data_command(parser_t *ps, const gfx_meta_op_t *op)
 {
 	uint8_t id_bytes[4];
 	gfx_result_t result;
@@ -503,6 +505,15 @@ static gfx_result_t parse_data_command(parser_t *ps)
 	memcpy(&id, id_bytes, 4);
 	if (!id)
 		return fail(ps, "data ID zero is reserved");
+	gfx_layout_id_t layout_id = 0;
+	if (op->opcode == GFX_OP_HL_TYPED_DATA) {
+		char token[48];
+		uint64_t value;
+		if ((result = read_token(ps, token, sizeof(token))) != GFX_OK ||
+		    (result = parse_integer(ps, token, false, 8, &value)) != GFX_OK)
+			return result;
+		layout_id = value;
+	}
 
 	int32_t elem = -1;
 	const char *name;
@@ -525,7 +536,20 @@ static gfx_result_t parse_data_command(parser_t *ps)
 	uint32_t length;
 	if ((result = parse_payload(ps, elem, &bytes, &length)) != GFX_OK)
 		return result;
-	if ((result = gfx_cmd_push(ps->out, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = id, .size = length, .bytes = bytes})) != GFX_OK)
+	if (op->opcode == GFX_OP_HL_TYPED_DATA) {
+		gfx_hl_typed_data_t data = {
+			.header = {.opcode = GFX_OP_HL_TYPED_DATA, .byte_size = sizeof(data)},
+			.id = id, .size = length, .bytes = bytes, .layout_id = layout_id
+		};
+		result = gfx_cmd_push(ps->out, &data);
+	} else {
+		cmd_data_t data = {
+			.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(data)},
+			.id = id, .size = length, .bytes = bytes
+		};
+		result = gfx_cmd_push(ps->out, &data);
+	}
+	if (result != GFX_OK)
 		return fail_code(ps, result, "cannot append data to the stream");
 	return GFX_OK;
 }
@@ -547,7 +571,7 @@ static gfx_result_t parse_statement(parser_t *ps)
 		return fail(ps, "unknown command '%.*s'", (int)length, name);
 
 	if (op->type < 0) {
-		result = parse_data_command(ps);
+		result = parse_data_command(ps, op);
 	} else {
 		const gfx_meta_type_t *t = &ps->reg->types[op->type];
 		uint32_t size = GFX_ALIGN4(t->size);
@@ -693,8 +717,10 @@ static uint64_t read_uint(const uint8_t *p, uint32_t size)
 	uint8_t b8;
 	uint16_t b16;
 	uint32_t b32;
+	uint64_t b64;
 	if (size == 1) { memcpy(&b8, p, 1); return b8; }
 	if (size == 2) { memcpy(&b16, p, 2); return b16; }
+	if (size == 8) { memcpy(&b64, p, 8); return b64; }
 	memcpy(&b32, p, 4);
 	return b32;
 }
@@ -886,12 +912,25 @@ static void print_bytes(printer_t *pr, const uint8_t *p, uint32_t n)
 static void print_data_record(printer_t *pr, const gfx_meta_op_t *op, const gfx_cmd_view_t *cmd,
                               const void *stream, uint32_t stream_size)
 {
-	cmd_data_t d;
-	if (cmd->header.byte_size < sizeof(d)) {
+	cmd_data_t d = {0};
+	gfx_layout_id_t layout_id = 0;
+	if (cmd->header.opcode == GFX_OP_HL_TYPED_DATA) {
+		gfx_hl_typed_data_t typed;
+		if (cmd->header.byte_size < sizeof(typed)) {
+			sb_puts(&pr->sb, "# truncated typed data record");
+			return;
+		}
+		memcpy(&typed, cmd->bytes, sizeof(typed));
+		d.id = typed.id;
+		d.size = typed.size;
+		d.bytes = typed.bytes;
+		layout_id = typed.layout_id;
+	} else if (cmd->header.byte_size < sizeof(d)) {
 		sb_puts(&pr->sb, "# truncated data record");
 		return;
+	} else {
+		memcpy(&d, cmd->bytes, sizeof(d));
 	}
-	memcpy(&d, cmd->bytes, sizeof(d));
 	const uint8_t *payload = d.bytes;
 	if (!payload && d.size) {
 		sb_puts(&pr->sb, "# data record has no payload");
@@ -902,6 +941,9 @@ static void print_data_record(printer_t *pr, const gfx_meta_op_t *op, const gfx_
 	sb_puts(&pr->sb, " ");
 	sb_printf(&pr->sb, "%u", d.id);
 	sb_puts(&pr->sb, " ");
+	if (cmd->header.opcode == GFX_OP_HL_TYPED_DATA) {
+		sb_printf(&pr->sb, "%llu ", (unsigned long long)layout_id);
+	}
 	if (elem >= 0 && pr->reg->types[elem].size && d.size % pr->reg->types[elem].size == 0) {
 		const gfx_meta_type_t *t = &pr->reg->types[elem];
 		sb_printf(&pr->sb, "%s [", t->name);

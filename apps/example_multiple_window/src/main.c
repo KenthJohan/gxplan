@@ -117,6 +117,25 @@ static gfx_result_t record_frame(gfx_bytebuf_t *stream)
 	return gfx_cmd_push(stream, &submit);
 }
 
+static gfx_result_t record_teardown(gfx_bytebuf_t *stream)
+{
+	cmd_pipeline_destroy_t pipeline_one = {.header = {GFX_OP_LL_PIPELINE_DESTROY, 0, sizeof(pipeline_one)}, .pipeline_id = PIPELINE_ONE};
+	cmd_pipeline_destroy_t pipeline_two = {.header = {GFX_OP_LL_PIPELINE_DESTROY, 0, sizeof(pipeline_two)}, .pipeline_id = PIPELINE_TWO};
+	cmd_shader_destroy_t vs = {.header = {GFX_OP_LL_SHADER_DESTROY, 0, sizeof(vs)}, .shader_id = VERTEX_SHADER};
+	cmd_shader_destroy_t fs = {.header = {GFX_OP_LL_SHADER_DESTROY, 0, sizeof(fs)}, .shader_id = FRAGMENT_SHADER};
+	cmd_buffer_destroy_t buffer = {.header = {GFX_OP_LL_BUFFER_DESTROY, 0, sizeof(buffer)}, .buffer_id = BUFFER};
+	cmd_window_destroy_t window_one = {.header = {GFX_OP_LL_WINDOW_DESTROY, 0, sizeof(window_one)}, .window_id = WINDOW_ONE};
+	cmd_window_destroy_t window_two = {.header = {GFX_OP_LL_WINDOW_DESTROY, 0, sizeof(window_two)}, .window_id = WINDOW_TWO};
+	gfx_result_t result = gfx_cmd_push(stream, &pipeline_one);
+	if (result == GFX_OK) result = gfx_cmd_push(stream, &pipeline_two);
+	if (result == GFX_OK) result = gfx_cmd_push(stream, &vs);
+	if (result == GFX_OK) result = gfx_cmd_push(stream, &fs);
+	if (result == GFX_OK) result = gfx_cmd_push(stream, &buffer);
+	if (result == GFX_OK) result = gfx_cmd_push(stream, &window_one);
+	if (result == GFX_OK) result = gfx_cmd_push(stream, &window_two);
+	return result;
+}
+
 int main(int argc, char **argv)
 {
 	unsigned long frame_limit = 0;
@@ -150,6 +169,21 @@ int main(int argc, char **argv)
 	gfx_data_table_t       table = {entries, 8};
 	uint32_t               passes[2], draws[3];
 	gfx_tier1_workspace_t  workspace = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 3};
+	gfx_tier1_pipeline_state_t pipelines[GFX_BACKEND_SDLGPU_MAX_HANDLES], pipeline_staging[GFX_BACKEND_SDLGPU_MAX_HANDLES];
+	gfx_layout_id_t data_layout_ids[8];
+	gfx_tier1_compiler_t compiler;
+	gfx_managed_session_t session;
+	gfx_result_t initialized = gfx_tier1_compiler_init(
+		&compiler, pipelines, pipeline_staging, GFX_BACKEND_SDLGPU_MAX_HANDLES,
+		data_layout_ids, 8, 100, 1, 1);
+	if (initialized == GFX_OK)
+		initialized = gfx_backend_sdlgpu_managed_session_init(&session, backend, &compiler);
+	if (initialized != GFX_OK) {
+		fprintf(stderr, "managed session initialization failed: %d\n", initialized);
+		gfx_backend_sdlgpu_destroy(backend);
+		SDL_Quit();
+		return 1;
+	}
 	gfx_source_map_entry_t map[24];
 	gfx_compiled_stream_t  compiled;
 	bool                   ok        = true;
@@ -158,11 +192,19 @@ int main(int argc, char **argv)
 		fprintf(stderr, "setup recording failed: %d\n", recording);
 		ok = false;
 	} else {
-		gfx_execution_result_t result = gfx_backend_sdlgpu_execute(backend, input.buf, input.offset, table);
-		if (result.code != GFX_OK) {
-			fprintf(stderr, "setup failed: code=%d offset=%u opcode=%u: %s\n",
-			result.code, result.offset, result.opcode, result.message ? result.message : "validation failed");
+		gfx_validation_result_t validation = gfx_tier1_compile(
+			input.buf, input.offset, &output, map, 24, &compiled, table, workspace, &compiler);
+		if (validation.code != GFX_OK) {
+			fprintf(stderr, "setup compile failed: code=%d offset=%u opcode=%u\n", validation.code, validation.offset, validation.opcode);
 			ok = false;
+		} else {
+			gfx_compiled_execution_result_t result = gfx_backend_sdlgpu_managed_execute(&session, &compiled, table);
+			if (result.execution.code != GFX_OK) {
+				fprintf(stderr, "setup failed: code=%d offset=%u opcode=%u: %s\n",
+					result.execution.code, result.execution.offset, result.execution.opcode,
+					result.execution.message ? result.execution.message : "validation failed");
+				ok = false;
+			}
 		}
 	}
 	unsigned long frames  = 0;
@@ -181,13 +223,13 @@ int main(int argc, char **argv)
 			ok = false;
 			break;
 		}
-		gfx_validation_result_t validation = gfx_tier1_compile(input.buf, input.offset, &output, map, 24, &compiled, table, workspace);
+		gfx_validation_result_t validation = gfx_tier1_compile(input.buf, input.offset, &output, map, 24, &compiled, table, workspace, &compiler);
 		if (validation.code != GFX_OK) {
 			fprintf(stderr, "frame compile failed: code=%d offset=%u opcode=%u\n", validation.code, validation.offset, validation.opcode);
 			ok = false;
 			break;
 		}
-		gfx_compiled_execution_result_t result = gfx_backend_sdlgpu_execute_compiled(backend, &compiled, table);
+		gfx_compiled_execution_result_t result = gfx_backend_sdlgpu_managed_execute(&session, &compiled, table);
 		if (result.execution.code != GFX_OK) {
 			fprintf(stderr, "frame execution failed: code=%d offset=%u opcode=%u input_offset=%u input_opcode=%u: %s\n",
 			result.execution.code, result.execution.offset, result.execution.opcode, result.input_offset, result.input_opcode,
@@ -198,6 +240,27 @@ int main(int argc, char **argv)
 		frames++;
 		if (frame_limit && frames >= frame_limit)
 			running = false;
+	}
+	if (ok) {
+		input.offset = 0;
+		recording = record_teardown(&input);
+		gfx_validation_result_t validation = recording == GFX_OK
+			? gfx_tier1_compile(input.buf, input.offset, &output, map, 24, &compiled, table, workspace, &compiler)
+			: (gfx_validation_result_t){recording, 0, UINT16_MAX};
+		if (validation.code != GFX_OK) {
+			fprintf(stderr, "teardown compile failed: code=%d offset=%u opcode=%u\n", validation.code, validation.offset, validation.opcode);
+			ok = false;
+		} else {
+			gfx_compiled_execution_result_t result = gfx_backend_sdlgpu_managed_execute(&session, &compiled, table);
+			if (result.execution.code != GFX_OK) {
+				fprintf(stderr, "teardown failed: code=%d offset=%u opcode=%u\n",
+					result.execution.code, result.execution.offset, result.execution.opcode);
+				ok = false;
+			} else if (gfx_backend_sdlgpu_managed_session_close(&session) != GFX_OK) {
+				fprintf(stderr, "managed session close failed\n");
+				ok = false;
+			}
+		}
 	}
 	gfx_backend_sdlgpu_destroy(backend);
 	SDL_Quit();

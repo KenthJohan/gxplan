@@ -68,6 +68,8 @@ typedef struct {
 	uint32_t byte_size; ///< Total record size, including padding.
 } gfx_cmd_header_t;
 
+_Static_assert(sizeof(gfx_cmd_header_t) == 8, "header must be 8 bytes");
+
 /** Vertex pipeline attribute layout entry. */
 typedef struct {
 	uint8_t  location; ///< Shader input location.

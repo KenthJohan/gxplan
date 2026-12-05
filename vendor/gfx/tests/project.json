@@ -39,7 +39,8 @@
                 "test_transient_errors",
                 "test_layer_sorting",
                 "test_capacity",
-                "test_execution_mapping"
+                "test_execution_mapping",
+                "test_stateful_lifecycle"
             ]
         }, {
             "id": "GfxMeta",
@@ -60,6 +61,8 @@
                 "test_demo",
                 "test_tier1",
                 "test_transient",
+                "test_managed_fifo",
+                "test_managed_scratch",
                 "test_tier1_multiple_windows",
                 "test_baseline",
                 "test_baseline_image",

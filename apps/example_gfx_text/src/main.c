@@ -16,6 +16,8 @@ static gfx_meta_line_t        lines[256];
 static gfx_source_map_entry_t map[256];
 static gfx_data_entry_t       entries[64];
 static uint32_t               passes[8], draws[64];
+static gfx_tier1_pipeline_state_t pipelines[2048], pipeline_staging[2048];
+static gfx_layout_id_t data_layout_ids[64];
 static char                   text[1 << 16];
 static char                   printed[1 << 18];
 
@@ -60,10 +62,17 @@ int main(int argc, char **argv)
 	}
 
 	gfx_data_table_t        table = {entries, 64};
-	gfx_tier1_workspace_t   ws    = {.passes = passes, .pass_capacity = 8, .draws = draws, .draw_capacity = 64, .scratch_buffer_id = 100};
+	gfx_tier1_workspace_t   ws    = {.passes = passes, .pass_capacity = 8, .draws = draws, .draw_capacity = 64};
 	gfx_bytebuf_t           out   = {out_bytes, 0, sizeof out_bytes};
 	gfx_compiled_stream_t   compiled;
-	gfx_validation_result_t v = gfx_tier1_compile(in.buf, in.offset, &out, map, 256, &compiled, table, ws);
+	gfx_tier1_compiler_t compiler;
+	gfx_result_t initialized = gfx_tier1_compiler_init(&compiler, pipelines, pipeline_staging, 2048,
+		data_layout_ids, 64, 100, 1, 1);
+	if (initialized != GFX_OK) {
+		fprintf(stderr, "%s: compiler initialization failed (code %d)\n", path, initialized);
+		return 1;
+	}
+	gfx_validation_result_t v = gfx_tier1_compile(in.buf, in.offset, &out, map, 256, &compiled, table, ws, &compiler);
 	if (v.code != GFX_OK) {
 		fprintf(stderr, "%s:%u: validation failed (code %d, opcode %u)\n", path,
 		gfx_meta_line_for_offset(st.lines, st.line_count, v.offset), v.code, v.opcode);

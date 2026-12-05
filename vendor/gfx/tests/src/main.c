@@ -37,6 +37,7 @@ void GfxTier1_test_transient_errors(void);
 void GfxTier1_test_layer_sorting(void);
 void GfxTier1_test_capacity(void);
 void GfxTier1_test_execution_mapping(void);
+void GfxTier1_test_stateful_lifecycle(void);
 
 // Testsuite 'GfxMeta'
 void GfxMeta_test_builtin_registration(void);
@@ -53,6 +54,8 @@ void GfxGpu_teardown(void);
 void GfxGpu_test_demo(void);
 void GfxGpu_test_tier1(void);
 void GfxGpu_test_transient(void);
+void GfxGpu_test_managed_fifo(void);
+void GfxGpu_test_managed_scratch(void);
 void GfxGpu_test_tier1_multiple_windows(void);
 void GfxGpu_test_baseline(void);
 void GfxGpu_test_baseline_image(void);
@@ -175,6 +178,10 @@ bake_test_case GfxTier1_testcases[] = {
     {
         "test_execution_mapping",
         GfxTier1_test_execution_mapping
+    },
+    {
+        "test_stateful_lifecycle",
+        GfxTier1_test_stateful_lifecycle
     }
 };
 
@@ -221,6 +228,14 @@ bake_test_case GfxGpu_testcases[] = {
     {
         "test_transient",
         GfxGpu_test_transient
+    },
+    {
+        "test_managed_fifo",
+        GfxGpu_test_managed_fifo
+    },
+    {
+        "test_managed_scratch",
+        GfxGpu_test_managed_scratch
     },
     {
         "test_tier1_multiple_windows",
@@ -292,7 +307,7 @@ static bake_test_suite suites[] = {
         "GfxTier1",
         NULL,
         NULL,
-        9,
+        10,
         GfxTier1_testcases
     },
     {
@@ -306,7 +321,7 @@ static bake_test_suite suites[] = {
         "GfxGpu",
         GfxGpu_setup,
         GfxGpu_teardown,
-        17,
+        19,
         GfxGpu_testcases
     }
 };

@@ -279,11 +279,11 @@ The Tier 1 core profile is a frame-scoped collection:
   Pass IDs MUST be unique in the collection.
 - `GFX_OP_HL_DRAW_PACKET` references a defined nonzero pass ID and pipeline
   and exactly one of a persistent vertex-buffer handle or a previously
-  defined transient vertex data ID. A transient packet declares its stride;
-  its vertex range and shader-visible vertex indices are local to the data.
+  defined transient vertex data ID. Its vertex range and shader-visible
+  vertex indices are local to the selected source.
   Vertex count MUST be positive, and first vertex and vertex count MUST be at
-  most `INT32_MAX`. The transient range MUST fit the data and its nonzero
-  stride MUST be four-byte aligned. Persistent packets have zero stride.
+  most `INT32_MAX`. The transient range MUST fit the exact data length using
+  the stride of the active pipeline. Persistent packets do not carry a stride.
 - `GFX_OP_HL_FRAME_SUBMIT_ALL` terminates the collection exactly once.
   Nothing may follow it.
 
@@ -309,24 +309,52 @@ support. Unknown Tier 1 opcodes remain unsupported.
 
 ## 12. Tier 1 lowering
 
-Tier 1 lowering MUST be a pure transformation with no backend calls.
+Tier 1 compilation MUST make no backend calls. Managed compilation is
+stateful: it stages pipeline registry changes and scratch high-water growth,
+publishing those changes only after the complete Tier 2 stream and source map
+have been produced and validated.
 
 The ordered prefix is copied unchanged and interleaved data descriptors are
-copied before generated frames. For transient draws the caller reserves an
-unused nonzero buffer handle exclusively across submissions. The compiler
-creates the buffer, emits one upload reference per transient draw at a
-compiler-computed destination offset, and destroys the buffer after all frames.
-These commands are omitted without transient draws. The compiler reserves one
-aligned destination region for each draw's entire source blob in input draw
-order, even when multiple draws reference the same data ID; the backend gathers
-the borrowed spans into mapped upload storage, adding up to three zero padding
-bytes where required for GPU upload alignment. The compiled command stream
-contains no copy of the payload bytes. Input commands must not use the reserved
-buffer handle.
-Transient bindings contain the packet's expected stride, which MUST match the
-pipeline stride at execution. The buffer binding offset selects the packed
-blob and the draw's first vertex remains local. Resource allocation or
-execution failures follow the backend's existing failure rules.
+copied before generated frames. For transient draws the managed session reserves one unused nonzero buffer
+handle across submissions. The first transient submission creates the buffer;
+later submissions reuse it, and growth emits an ordered destroy/create before
+frame execution at the four-byte-aligned high-water capacity. Each source blob
+gets one packed destination region in input draw order, even when multiple
+draws reference the same data ID. The backend gathers the borrowed spans into
+mapped upload storage, adding up to three zero padding bytes where required for
+GPU upload alignment. The compiled command stream contains no copy of payload
+bytes. Input commands MUST NOT create, destroy, upload to, or bind the reserved
+buffer. Bind offsets identify packed blobs; `first_vertex` remains local to
+each blob and MUST NOT be divided by stride. Managed transient bindings may
+specify zero expected stride because the compiler validates against the
+authoritative pipeline registry.
+
+Raw `LL_PIPELINE_CREATE` and `LL_DATA` records have layout identity zero.
+`HL_TYPED_PIPELINE_CREATE` and `HL_TYPED_DATA` carry optional caller-defined
+layout IDs and lower to ordinary Tier 2 create/data records. IDs are opaque
+equality tokens and are compared only when both sides are nonzero. Typed and
+raw data definitions share one stream-local data-ID namespace and forward-
+reference rules. Layout IDs MUST NOT appear in Tier 2 records or backend state.
+
+Pipeline create and destroy records are processed in input order against a
+staged registry. Handles MUST be in range, create MUST target an inactive
+entry, destroy MUST target an active entry, and every draw MUST use an active
+pipeline. Destroy/recreate in one stream is valid. For transient draws,
+`(first_vertex + vertex_count) * pipeline.vertex_stride` MUST fit in the
+exact data length using checked 64-bit arithmetic; the pipeline stride MUST be
+nonzero and valid. Compilation failures MUST leave the committed registry,
+scratch capacity, sequence, and pending-submission count unchanged.
+
+Each managed compiler is paired with exactly one initially empty backend.
+Successful compiles receive a session identity, epoch, and monotonically
+increasing sequence outside the Tier 2 bytes. Managed execution accepts each
+descriptor once, in FIFO order, and retires it only after successful execution
+(including a successfully skipped frame). Replay, cancellation, drop detected
+by sequence mismatch, or execution/preflight failure invalidates the session.
+Closing with pending submissions is an error. Recovery requires recreating
+both compiler and backend from an empty state; optimistic registry state MUST
+NOT be represented as backend state after failure. Direct unmanaged Tier 2
+execution remains available on independent backends.
 
 The compiler emits windows in
 ascending window ID order, one complete frame per window, and passes within

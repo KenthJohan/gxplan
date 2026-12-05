@@ -107,6 +107,17 @@ FIELDS(pipeline_create) {
 	F(cmd_pipeline_create_t, topology, "topology"), F(cmd_pipeline_create_t, cull_mode, "cull_mode"),
 	F(cmd_pipeline_create_t, depth_test, "depth_mode"), F(cmd_pipeline_create_t, blend_mode, "blend_mode"),
 	PAD(cmd_pipeline_create_t, _pad, 1), FD(cmd_pipeline_create_t, attrs_data_id, "vertex_attr")};
+FIELDS(typed_pipeline_create) {
+	HDR, FH(gfx_hl_typed_pipeline_create_t, pipeline_id, "pipeline"),
+	FH(gfx_hl_typed_pipeline_create_t, vs_id, "shader"), FH(gfx_hl_typed_pipeline_create_t, fs_id, "shader"),
+	FH(gfx_hl_typed_pipeline_create_t, target_window_id, "window"),
+	F(gfx_hl_typed_pipeline_create_t, vertex_stride, "u16"), F(gfx_hl_typed_pipeline_create_t, attr_count, "u8"),
+	F(gfx_hl_typed_pipeline_create_t, topology, "topology"), F(gfx_hl_typed_pipeline_create_t, cull_mode, "cull_mode"),
+	F(gfx_hl_typed_pipeline_create_t, depth_test, "depth_mode"), F(gfx_hl_typed_pipeline_create_t, blend_mode, "blend_mode"),
+	PAD(gfx_hl_typed_pipeline_create_t, _pad, 1),
+	FD(gfx_hl_typed_pipeline_create_t, attrs_data_id, "vertex_attr"),
+	PAD(gfx_hl_typed_pipeline_create_t, _pad2, 4),
+	F(gfx_hl_typed_pipeline_create_t, layout_id, "u64")};
 FIELDS(pipeline_destroy) {HDR, FH(cmd_pipeline_destroy_t, pipeline_id, "pipeline")};
 FIELDS(pass_begin) {
 	HDR, FH(cmd_pass_begin_t, color_tex_id, "texture"), FH(cmd_pass_begin_t, depth_tex_id, "texture"),
@@ -144,8 +155,7 @@ FIELDS(draw_packet) {
 	HDR, FH(gfx_hl_draw_packet_t, pass_id, "pass"), FH(gfx_hl_draw_packet_t, pipeline_id, "pipeline"),
 	FH(gfx_hl_draw_packet_t, vertex_buffer_id, "buffer"), F(gfx_hl_draw_packet_t, first_vertex, "u32"),
 	F(gfx_hl_draw_packet_t, vertex_count, "u32"), FD(gfx_hl_draw_packet_t, vertex_data_id, NULL),
-	F(gfx_hl_draw_packet_t, vertex_stride, "u32"), F(gfx_hl_draw_packet_t, layer, "draw_layer"),
-	F(gfx_hl_draw_packet_t, depth, "f32")};
+	F(gfx_hl_draw_packet_t, layer, "draw_layer"), F(gfx_hl_draw_packet_t, depth, "f32")};
 
 #define ST(id, T) {#id, sizeof(T), id##_f, COUNT(id##_f)}
 static const gfx_meta_struct_t structs[] = {
@@ -160,7 +170,8 @@ static const gfx_meta_struct_t structs[] = {
 	ST(bind_pipeline, cmd_bind_pipeline_t), ST(bind_vbuffer, cmd_bind_vbuffer_t),
 	ST(bind_ibuffer, cmd_bind_ibuffer_t), ST(bind_uniform, cmd_bind_uniform_t),
 	ST(bind_texture, cmd_bind_texture_t), ST(draw, cmd_draw_t), ST(draw_indexed, cmd_draw_indexed_t),
-	ST(pass_define, gfx_hl_pass_define_t), ST(draw_packet, gfx_hl_draw_packet_t)};
+	ST(pass_define, gfx_hl_pass_define_t), ST(draw_packet, gfx_hl_draw_packet_t),
+	ST(typed_pipeline_create, gfx_hl_typed_pipeline_create_t)};
 
 static const struct { uint16_t opcode; const char *name; const char *type; } c[] = {
 	{GFX_OP_LL_NOP, "NOP", "header_only"},
@@ -193,7 +204,9 @@ static const struct { uint16_t opcode; const char *name; const char *type; } c[]
 	{GFX_OP_LL_DRAW_INDEXED, "DRAW_INDEXED", "draw_indexed"},
 	{GFX_OP_HL_PASS_DEFINE, "PASS_DEFINE", "pass_define"},
 	{GFX_OP_HL_DRAW_PACKET, "DRAW_PACKET", "draw_packet"},
-	{GFX_OP_HL_FRAME_SUBMIT_ALL, "FRAME_SUBMIT_ALL", "header_only"}};
+	{GFX_OP_HL_FRAME_SUBMIT_ALL, "FRAME_SUBMIT_ALL", "header_only"},
+	{GFX_OP_HL_TYPED_DATA, "TYPED_DATA", NULL},
+	{GFX_OP_HL_TYPED_PIPELINE_CREATE, "TYPED_PIPELINE_CREATE", "typed_pipeline_create"}};
 
 gfx_result_t gfx_meta_register_builtin(gfx_meta_registry_t *reg)
 {

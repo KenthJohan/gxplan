@@ -2,7 +2,8 @@
 WINDOW_CREATE window_id=$w swapchain_tex_id=$t width=64 height=64 title_data_id="gfx text"
 SHADER_CREATE shader_id=$vs stage=VERTEX   format=SPIRV code_data_id=hex("03 02 23 07") entrypoint_data_id="main"
 SHADER_CREATE shader_id=$fs stage=FRAGMENT format=SPIRV code_data_id=hex("03 02 23 07") entrypoint_data_id="main"
-PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$fs target_window_id=$w vertex_stride=8 attr_count=1 attrs_data_id=[{location=0 format=FLOAT2 offset=0}]
+TYPED_PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$fs target_window_id=$w vertex_stride=8 attr_count=1 attrs_data_id=[{location=0 format=FLOAT2 offset=0}] layout_id=1
 PASS_DEFINE pass_id=$pass window_id=$w color_target=$t clear_rgba=[0 0 0 1]
-DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_count=3 vertex_stride=8 vertex_data_id=hex("00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 00")
+TYPED_DATA $tri 1 hex("00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 00")
+DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_count=3 vertex_data_id=$tri
 FRAME_SUBMIT_ALL

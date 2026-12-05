@@ -1,5 +1,6 @@
 #include <bake_test.h>
 #include <gfx/gfx_meta.h>
+#include "gfx_test_tier1.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -52,7 +53,8 @@ void GfxMeta_test_builtin_registration(void)
 		GFX_OP_LL_PIPELINE_DESTROY, GFX_OP_LL_PASS_BEGIN, GFX_OP_LL_PASS_END, GFX_OP_LL_SET_VIEWPORT,
 		GFX_OP_LL_SET_SCISSOR, GFX_OP_LL_BIND_PIPELINE, GFX_OP_LL_BIND_VBUFFER, GFX_OP_LL_BIND_IBUFFER,
 		GFX_OP_LL_BIND_UNIFORM, GFX_OP_LL_BIND_TEXTURE, GFX_OP_LL_DRAW, GFX_OP_LL_DRAW_INDEXED,
-		GFX_OP_HL_PASS_DEFINE, GFX_OP_HL_DRAW_PACKET, GFX_OP_HL_FRAME_SUBMIT_ALL};
+		GFX_OP_HL_PASS_DEFINE, GFX_OP_HL_DRAW_PACKET, GFX_OP_HL_FRAME_SUBMIT_ALL,
+		GFX_OP_HL_TYPED_DATA, GFX_OP_HL_TYPED_PIPELINE_CREATE};
 	test_assert(gfx_meta_op_count(&reg) == sizeof(all) / sizeof(all[0]));
 	for (uint32_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
 		const gfx_meta_op_t *op = gfx_meta_op_by_opcode(&reg, all[i]);
@@ -241,6 +243,8 @@ static const char *all_ops_text =
 	"TEXTURE_UPLOAD tex_id=$t x=1 y=2 width=3 height=4 data_id=hex(\"0a\")\n"
 	"SHADER_CREATE shader_id=$vs stage=VERTEX format=SPIRV code_data_id=hex(\"03 02 23 07\") entrypoint_data_id=\"main\" sampler_count=1 storage_texture_count=2 storage_buffer_count=3 uniform_buffer_count=4\n"
 	"PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$vs target_window_id=$w vertex_stride=20 attr_count=2 topology=TRIANGLE_STRIP cull_mode=BACK depth_test=LEQUAL blend_mode=ADDITIVE attrs_data_id=[{location=0 format=FLOAT2 offset=0} {location=1 format=FLOAT3 offset=8}]\n"
+	"TYPED_PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$vs target_window_id=$w vertex_stride=20 attr_count=2 topology=TRIANGLE_STRIP cull_mode=BACK depth_test=LEQUAL blend_mode=ADDITIVE attrs_data_id=[{location=0 format=FLOAT2 offset=0} {location=1 format=FLOAT3 offset=8}] layout_id=7\n"
+	"TYPED_DATA 10 7 hex(\"01 02 03\")\n"
 	"PASS_BEGIN color_tex_id=$target depth_tex_id=$t clear_flags=COLOR|DEPTH clear_rgba=[0.25 0.5 0.75 1] clear_depth=1\n"
 	"SET_VIEWPORT x=0 y=0 width=640 height=480 min_depth=0 max_depth=1\n"
 	"SET_SCISSOR x=-1 y=-2 width=3 height=4\n"
@@ -258,7 +262,7 @@ static const char *all_ops_text =
 	"PIPELINE_DESTROY pipeline_id=$p\n"
 	"WINDOW_DESTROY window_id=$w\n"
 	"PASS_DEFINE pass_id=$pass window_id=$w pass_order=2 color_target=$target clear_rgba=[0 0 0 1]\n"
-	"DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_buffer_id=$b first_vertex=1 vertex_count=3 vertex_data_id=hex(\"01 02\") vertex_stride=8 layer=TRANSPARENT depth=0.5\n"
+	"DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_buffer_id=$b first_vertex=1 vertex_count=3 vertex_data_id=hex(\"01 02\") layer=TRANSPARENT depth=0.5\n"
 	"FRAME_SUBMIT_ALL\n";
 
 void GfxMeta_test_round_trip(void)
@@ -336,14 +340,14 @@ void GfxMeta_test_data_and_symbols(void)
 	gfx_meta_error_t err;
 	const char *text =
 		"# draws may name data that is defined later\n"
-		"DRAW_PACKET pass_id=$p pipeline_id=$pl vertex_count=3 vertex_data_id=$tri vertex_stride=20\n"
+		"DRAW_PACKET pass_id=$p pipeline_id=$pl vertex_count=3 vertex_data_id=$tri\n"
 		"\n"
 		"DATA $tri vertex [\n"
 		"    {pos={x=0 y=1} color=[1 0 0]}\n"
 		"    {pos={x=2 y=3} color=[0 1 0]}\n"
 		"]\n"
 		"PASS_DEFINE pass_id=$p window_id=$w color_target=$t\n"
-		"DRAW_PACKET pass_id=$p pipeline_id=$pl vertex_count=1 vertex_data_id=$tri vertex_stride=20\n";
+		"DRAW_PACKET pass_id=$p pipeline_id=$pl vertex_count=1 vertex_data_id=$tri\n";
 	test_assert(parse_text(&reg, text, &out, &err, lines, &line_count) == GFX_OK);
 
 	/* Symbols are per namespace and numbered by first use: $p is pass 1, window 1 is $w. */
@@ -412,7 +416,7 @@ void GfxMeta_test_print_compiled(void)
 		"SHADER_CREATE shader_id=$fs stage=FRAGMENT format=SPIRV code_data_id=hex(\"03 02 23 07\") entrypoint_data_id=\"main\"\n"
 		"PIPELINE_CREATE pipeline_id=$p vs_id=$vs fs_id=$fs target_window_id=$w vertex_stride=8 attr_count=1 attrs_data_id=[{location=0 format=FLOAT2 offset=0}]\n"
 		"PASS_DEFINE pass_id=$pass window_id=$w color_target=$t clear_rgba=[0 0 0 1]\n"
-		"DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_count=3 vertex_data_id=hex(\"00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 00\") vertex_stride=8\n"
+		"DRAW_PACKET pass_id=$pass pipeline_id=$p vertex_count=3 vertex_data_id=hex(\"00 00 00 00 00 00 80 3f 00 00 80 3f 00 00 00 00 00 00 00 00 00 00 00 00\")\n"
 		"FRAME_SUBMIT_ALL\n";
 	uint8_t in_bytes[4096], out_bytes[4096];
 	gfx_bytebuf_t in = {in_bytes, 0, sizeof(in_bytes)}, out = {out_bytes, 0, sizeof(out_bytes)};
@@ -422,8 +426,7 @@ void GfxMeta_test_print_compiled(void)
 	gfx_data_entry_t entries[64] = {{0}};
 	gfx_data_table_t table = {entries, 64};
 	uint32_t passes[2], draws[2];
-	gfx_tier1_workspace_t work = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 2,
-	                              .scratch_buffer_id = 100};
+	gfx_tier1_workspace_t work = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 2};
 	gfx_source_map_entry_t map[64];
 	gfx_compiled_stream_t compiled;
 	gfx_validation_result_t v = gfx_tier1_compile(in.buf, in.offset, &out, map, 64, &compiled, table, work);

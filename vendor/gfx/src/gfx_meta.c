@@ -30,7 +30,8 @@ const gfx_meta_type_t *gfx_meta_type_by_name(const gfx_meta_registry_t *reg, con
 static bool resolve_scalar(const char *name, resolved_t *out)
 {
 	static const struct { const char *name; resolved_kind_t kind; uint32_t size; bool is_signed; } scalars[] = {
-		{"u8", R_INT, 1, false}, {"u16", R_INT, 2, false}, {"u32", R_INT, 4, false}, {"i32", R_INT, 4, true},
+		{"u8", R_INT, 1, false}, {"u16", R_INT, 2, false}, {"u32", R_INT, 4, false},
+		{"u64", R_INT, 8, false}, {"i32", R_INT, 4, true},
 		{"f32", R_F32, 4, false}, {"handle", R_HANDLE, 4, false}, {"data", R_DATA, 4, false},
 		{"header", R_HEADER, sizeof(gfx_cmd_header_t), false}, {"pad", R_PAD, 1, false}
 	};

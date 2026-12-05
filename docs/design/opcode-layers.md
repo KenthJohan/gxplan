@@ -125,7 +125,8 @@ have no originating record.
 
 **IMPLEMENTED**
 
-`gfx_tier1_compile` compiles the Tier 1 collection to a pure
+`gfx_tier1_compile` compiles the Tier 1 collection against caller-owned
+transactional pipeline state to a
 Tier 2 stream; `gfx_backend_sdlgpu_execute` remains Tier 2-only. Command
 serialization does not validate the input rules; compilation validates them
 before lowering. Output records carry a source map for
@@ -275,7 +276,7 @@ prove that a field maps 1:1:
 - Low-level structural validation and backend support preflight happen before
   record execution. Unsupported Tier 2 opcodes are reported with their byte
   offset and opcode.
-- `gfx_tier1_compile` implements the submission compiler; `apps/demo3`
+- `gfx_tier1_compile` implements the stateful submission compiler; `apps/demo3`
   serializes commands into a byte buffer and compiles them. There is no SDL +
   OpenGL backend.
 
