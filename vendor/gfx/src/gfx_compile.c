@@ -29,23 +29,8 @@ static gfx_hl_draw_packet_t read_draw(const uint8_t *bytes, uint32_t offset)
 	return draw;
 }
 
-static uint32_t packed_offset(const uint8_t *bytes, uint32_t size, uint32_t draw_offset, gfx_data_table_t table)
-{
-	gfx_cmd_iter_t iter = gfx_cmd_iter(bytes, size);
-	gfx_cmd_view_t cmd;
-	uint32_t offset = 0;
-	while (gfx_cmd_next(&iter, &cmd) && cmd.offset < draw_offset) {
-		if (cmd.header.opcode == GFX_OP_HL_DRAW_PACKET) {
-			gfx_hl_draw_packet_t draw = read_draw(bytes, cmd.offset);
-			if (draw.vertex_data_id)
-				offset += (uint32_t)(((uint64_t)table.entries[draw.vertex_data_id].size + 3u) & ~(uint64_t)3u);
-		}
-	}
-	return offset;
-}
-
 static gfx_validation_result_t compile_submission(
-const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, uint32_t *map_count, gfx_data_table_t table, gfx_tier1_workspace_t workspace, gfx_tier1_compiler_t *compiler)
+const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t *map, uint32_t map_capacity, uint32_t *map_count, gfx_data_table_t table, gfx_tier1_workspace_t workspace, uint32_t *packed_offsets, gfx_tier1_compiler_t *compiler)
 {
 	if (!compiler || !compiler->initialized)
 		return compile_result(GFX_ERROR_INVALID_ARGUMENT, 0, UINT16_MAX);
@@ -138,12 +123,14 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 	uint32_t transient_origin = UINT32_MAX;
 	for (uint32_t i = 0; i < required.draws; i++) {
 		gfx_hl_draw_packet_t draw = read_draw(bytes, workspace.draws[i]);
+		packed_offsets[i] = 0;
 		if (draw.vertex_data_id) {
 			if (transient_origin == UINT32_MAX)
 				transient_origin = workspace.draws[i];
 			uint64_t blob_size = ((uint64_t)table.entries[draw.vertex_data_id].size + 3u) & ~(uint64_t)3u;
 			if (blob_size > UINT32_MAX || packed_size > UINT32_MAX - blob_size)
 				return compile_result(GFX_ERROR_SIZE_OVERFLOW, workspace.draws[i], GFX_OP_HL_DRAW_PACKET);
+			packed_offsets[i] = (uint32_t)packed_size;
 			packed_size += blob_size;
 		}
 	}
@@ -237,7 +224,7 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 			cmd_buffer_upload_t upload = {
 				.header = {.opcode = GFX_OP_LL_BUFFER_UPLOAD, .byte_size = sizeof(upload)},
 				.buffer_id = compiler->scratch_buffer_id,
-				.dst_offset = packed_offset(bytes, size, workspace.draws[i], table),
+				.dst_offset = packed_offsets[i],
 				.data_id = draw.vertex_data_id,
 				.size_bytes = (uint32_t)(((uint64_t)table.entries[draw.vertex_data_id].size + 3u) & ~(uint64_t)3u)
 			};
@@ -251,12 +238,15 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 	/* Group each pass stably, then sort only within same-layer runs. */
 	for (uint32_t i = 1; i < required.draws; i++) {
 		uint32_t             offset = workspace.draws[i], j = i;
+		uint32_t             packed = packed_offsets[i];
 		gfx_hl_draw_packet_t value = read_draw(bytes, offset);
 		while (j && read_draw(bytes, workspace.draws[j - 1]).pass_id > value.pass_id) {
 			workspace.draws[j] = workspace.draws[j - 1];
+			packed_offsets[j] = packed_offsets[j - 1];
 			j--;
 		}
 		workspace.draws[j] = offset;
+		packed_offsets[j] = packed;
 	}
 	for (uint32_t start = 0; start < required.draws;) {
 		gfx_hl_draw_packet_t first = read_draw(bytes, workspace.draws[start]);
@@ -270,6 +260,7 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 		if (first.layer != GFX_DRAW_ORDERED) {
 			for (uint32_t i = start + 1; i < end; i++) {
 				uint32_t             offset = workspace.draws[i], j = i;
+				uint32_t             packed = packed_offsets[i];
 				gfx_hl_draw_packet_t value = read_draw(bytes, offset);
 				while (j > start) {
 					gfx_hl_draw_packet_t prev   = read_draw(bytes, workspace.draws[j - 1]);
@@ -277,9 +268,11 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 					if (!before)
 						break;
 					workspace.draws[j] = workspace.draws[j - 1];
+					packed_offsets[j] = packed_offsets[j - 1];
 					j--;
 				}
 				workspace.draws[j] = offset;
+				packed_offsets[j] = packed;
 			}
 		}
 		start = end;
@@ -329,7 +322,7 @@ const void *input, uint32_t size, gfx_bytebuf_t *output, gfx_source_map_entry_t 
 				cmd_bind_vbuffer_t buffer = {
 					.header = {.opcode = GFX_OP_LL_BIND_VBUFFER, .byte_size = sizeof(buffer)},
 					.buffer_id = packet.vertex_data_id ? compiler->scratch_buffer_id : packet.vertex_buffer_id,
-					.offset_bytes = packet.vertex_data_id ? packed_offset(bytes, size, draw_offset, table) : 0,
+					.offset_bytes = packet.vertex_data_id ? packed_offsets[j] : 0,
 					.expected_stride = 0
 				};
 				cmd_draw_t draw = {.header = {.opcode = GFX_OP_LL_DRAW, .byte_size = sizeof(draw)}, .first_vertex = packet.first_vertex, .vertex_count = packet.vertex_count};
@@ -454,14 +447,14 @@ gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf
 	if ((uint64_t)map_capacity * sizeof(gfx_source_map_entry_t) > SIZE_MAX ||
 	    (uint64_t)compiler->data_layout_capacity * sizeof(gfx_data_entry_t) > SIZE_MAX ||
 	    (uint64_t)required.passes * sizeof(uint32_t) > SIZE_MAX ||
-	    (uint64_t)required.draws * sizeof(uint32_t) > SIZE_MAX) {
+	    (uint64_t)required.draws * 2u * sizeof(uint32_t) > SIZE_MAX) {
 		out_stream->offset = 0;
 		compiler->last_result = compile_result(GFX_ERROR_SIZE_OVERFLOW, 0, UINT16_MAX);
 		return GFX_ERROR_SIZE_OVERFLOW;
 	}
 	gfx_data_entry_t *entries = calloc(compiler->data_layout_capacity, sizeof(*entries));
 	uint32_t *passes = required.passes ? malloc((size_t)required.passes * sizeof(*passes)) : NULL;
-	uint32_t *draws = required.draws ? malloc((size_t)required.draws * sizeof(*draws)) : NULL;
+	uint32_t *draws = required.draws ? malloc((size_t)required.draws * 2u * sizeof(*draws)) : NULL;
 	gfx_source_map_entry_t *map = map_capacity ? malloc((size_t)map_capacity * sizeof(*map)) : NULL;
 	if (!entries || (required.passes && !passes) ||
 	    (required.draws && !draws) || (map_capacity && !map)) {
@@ -476,7 +469,8 @@ gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf
 	uint32_t map_count = 0;
 	result = compile_submission(in_stream->buf, in_stream->offset, out_stream, map, map_capacity,
 		&map_count, (gfx_data_table_t){entries, compiler->data_layout_capacity},
-		(gfx_tier1_workspace_t){passes, required.passes, draws, required.draws}, compiler);
+		(gfx_tier1_workspace_t){passes, required.passes, draws, required.draws},
+		draws ? draws + required.draws : NULL, compiler);
 	free(entries);
 	free(passes);
 	free(draws);

@@ -358,8 +358,8 @@ void GfxTier1_test_layer_sorting(void)
 {
 	uint8_t bytes[2048], out[2048];
 	gfx_bytebuf_t input = {bytes, 0, sizeof(bytes)}, output = {out, 0, sizeof(out)};
-	uint32_t passes[1], draws[8];
-	gfx_tier1_workspace_t work = {.passes = passes, .pass_capacity = 1, .draws = draws, .draw_capacity = 8};
+	uint32_t passes[2], draws[8];
+	gfx_tier1_workspace_t work = {.passes = passes, .pass_capacity = 2, .draws = draws, .draw_capacity = 8};
 	push_pass(&input, 1, 1, 0);
 	gfx_hl_draw_packet_t draw = {
 		.header = {GFX_OP_HL_DRAW_PACKET, 0, sizeof(draw)}, .pass_id = 1,
@@ -394,31 +394,50 @@ void GfxTier1_test_layer_sorting(void)
 	input.offset = 0;
 	uint32_t vertices[] = {1, 2, 3};
 	push_pass(&input, 1, 1, 0);
+	push_pass(&input, 2, 1, 1);
 	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 1, .size = sizeof(vertices), .bytes = vertices}) == GFX_OK);
 	draw.vertex_buffer_id = 0;
 	draw.vertex_data_id = 1;
+	draw.pass_id = 2;
 	draw.layer = GFX_DRAW_OPAQUE;
 	draw.depth = 0;
 	draw.first_vertex = 0;
 	draw.pipeline_id = 2;
+	uint32_t draw_origins[3];
+	draw_origins[0] = input.offset;
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
 	test_assert(gfx_cmd_push(&input, &(cmd_data_t){.header = {.opcode = GFX_OP_LL_DATA, .byte_size = sizeof(cmd_data_t)}, .id = 2, .size = sizeof(vertices), .bytes = vertices}) == GFX_OK);
+	draw.pass_id = 1;
 	draw.vertex_data_id = 2;
+	draw_origins[1] = input.offset;
+	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
+	draw.vertex_data_id = 1;
 	draw.pipeline_id = 1;
+	draw_origins[2] = input.offset;
 	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
 	submit(&input);
 	test_assert(gfx_test_tier1_compile(bytes, input.offset, &output, TEST_DATA_TABLE, work).code == GFX_OK);
 	iter = gfx_cmd_iter(output.buf, output.offset);
 	count = 0;
+	uint32_t uploads = 0;
+	const uint32_t bind_order[] = {2, 1, 0};
 	while (gfx_cmd_next(&iter, &cmd)) {
-		if (cmd.header.opcode == GFX_OP_LL_BIND_VBUFFER) {
+		if (cmd.header.opcode == GFX_OP_LL_BUFFER_UPLOAD) {
+			cmd_buffer_upload_t upload;
+			memcpy(&upload, cmd.bytes, sizeof(upload));
+			test_assert(uploads < 3 && upload.dst_offset == uploads * sizeof(vertices));
+			test_assert(upload.data_id == (uploads == 1 ? 2 : 1));
+			test_assert(gfx_compiler_map_error_offset(&gfx_test_compiler_state, cmd.offset) == draw_origins[uploads]);
+			uploads++;
+		} else if (cmd.header.opcode == GFX_OP_LL_BIND_VBUFFER) {
 			cmd_bind_vbuffer_t bind;
 			memcpy(&bind, cmd.bytes, sizeof(bind));
-			test_assert(count < 2 && bind.offset_bytes == (count == 0 ? sizeof(vertices) : 0));
+			test_assert(count < 3 && bind.offset_bytes == bind_order[count] * sizeof(vertices));
+			test_assert(gfx_compiler_map_error_offset(&gfx_test_compiler_state, cmd.offset) == draw_origins[bind_order[count]]);
 			count++;
 		}
 	}
-	test_assert(count == 2 && iter.result.code == GFX_OK);
+	test_assert(count == 3 && uploads == 3 && iter.result.code == GFX_OK);
 }
 
 void GfxTier1_test_capacity(void)
