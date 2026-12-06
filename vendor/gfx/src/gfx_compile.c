@@ -399,6 +399,9 @@ gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf
 	gfx_tier1_storage_range_t compiler_ranges[] = {
 		{compiler->pipelines, pipeline_bytes}, {compiler->pipeline_staging, pipeline_bytes},
 		{compiler->data_layout_ids, layout_bytes},
+		{compiler->data_entries, compiler->data_entries ? (size_t)compiler->data_layout_capacity * sizeof(*compiler->data_entries) : 0},
+		{compiler->pass_offsets, (size_t)compiler->pass_capacity * sizeof(*compiler->pass_offsets)},
+		{compiler->draw_offsets, (size_t)compiler->draw_capacity * 2u * sizeof(*compiler->draw_offsets)},
 		{compiler->map, (size_t)compiler->map_capacity * sizeof(*compiler->map)}
 	};
 	gfx_tier1_storage_range_t stream_ranges[] = {
@@ -419,6 +422,9 @@ gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf
 	}
 	gfx_tier1_storage_range_t ranges[] = {
 		{out_stream, sizeof(*out_stream)}, {out_stream->buf, out_stream->capacity},
+		{compiler->data_entries, compiler->data_entries ? (size_t)compiler->data_layout_capacity * sizeof(*compiler->data_entries) : 0},
+		{compiler->pass_offsets, (size_t)compiler->pass_capacity * sizeof(*compiler->pass_offsets)},
+		{compiler->draw_offsets, (size_t)compiler->draw_capacity * 2u * sizeof(*compiler->draw_offsets)},
 		{compiler->map, (size_t)compiler->map_capacity * sizeof(*compiler->map)}
 	};
 	check = gfx_tier1_borrowed_data_check(in_stream->buf, in_stream->offset,
@@ -428,10 +434,7 @@ gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf
 		compiler->last_result = compile_result(check, 0, UINT16_MAX);
 		return check;
 	}
-	free(compiler->map);
-	compiler->map = NULL;
 	compiler->map_count = 0;
-	compiler->map_capacity = 0;
 	gfx_tier1_workspace_size_t required;
 	gfx_validation_result_t result = gfx_tier1_workspace_size(in_stream->buf, in_stream->offset, &required);
 	if (result.code != GFX_OK) {
@@ -452,37 +455,46 @@ gfx_result_t gfx_tier1_compile(gfx_tier1_compiler_t *compiler, const gfx_bytebuf
 		compiler->last_result = compile_result(GFX_ERROR_SIZE_OVERFLOW, 0, UINT16_MAX);
 		return GFX_ERROR_SIZE_OVERFLOW;
 	}
-	gfx_data_entry_t *entries = calloc(compiler->data_layout_capacity, sizeof(*entries));
-	uint32_t *passes = required.passes ? malloc((size_t)required.passes * sizeof(*passes)) : NULL;
-	uint32_t *draws = required.draws ? malloc((size_t)required.draws * 2u * sizeof(*draws)) : NULL;
-	gfx_source_map_entry_t *map = map_capacity ? malloc((size_t)map_capacity * sizeof(*map)) : NULL;
-	if (!entries || (required.passes && !passes) ||
-	    (required.draws && !draws) || (map_capacity && !map)) {
-		free(entries);
-		free(passes);
-		free(draws);
-		free(map);
-		out_stream->offset = 0;
-		compiler->last_result = compile_result(GFX_ERROR_OUT_OF_MEMORY, 0, UINT16_MAX);
-		return GFX_ERROR_OUT_OF_MEMORY;
+	if (!compiler->data_entries) {
+		compiler->data_entries = malloc((size_t)compiler->data_layout_capacity * sizeof(*compiler->data_entries));
+		if (!compiler->data_entries)
+			goto allocation_failed;
+	}
+	if (required.passes > compiler->pass_capacity) {
+		uint32_t *passes = realloc(compiler->pass_offsets, (size_t)required.passes * sizeof(*passes));
+		if (!passes)
+			goto allocation_failed;
+		compiler->pass_offsets = passes;
+		compiler->pass_capacity = required.passes;
+	}
+	if (required.draws > compiler->draw_capacity) {
+		uint32_t *draws = realloc(compiler->draw_offsets, (size_t)required.draws * 2u * sizeof(*draws));
+		if (!draws)
+			goto allocation_failed;
+		compiler->draw_offsets = draws;
+		compiler->draw_capacity = required.draws;
+	}
+	if (map_capacity > compiler->map_capacity) {
+		gfx_source_map_entry_t *map = realloc(compiler->map, (size_t)map_capacity * sizeof(*map));
+		if (!map)
+			goto allocation_failed;
+		compiler->map = map;
+		compiler->map_capacity = map_capacity;
 	}
 	uint32_t map_count = 0;
-	result = compile_submission(in_stream->buf, in_stream->offset, out_stream, map, map_capacity,
-		&map_count, (gfx_data_table_t){entries, compiler->data_layout_capacity},
-		(gfx_tier1_workspace_t){passes, required.passes, draws, required.draws},
-		draws ? draws + required.draws : NULL, compiler);
-	free(entries);
-	free(passes);
-	free(draws);
-	if (result.code == GFX_OK) {
-		compiler->map = map;
+	result = compile_submission(in_stream->buf, in_stream->offset, out_stream, compiler->map, map_capacity,
+		&map_count, (gfx_data_table_t){compiler->data_entries, compiler->data_layout_capacity},
+		(gfx_tier1_workspace_t){compiler->pass_offsets, required.passes, compiler->draw_offsets, required.draws},
+		compiler->draw_offsets ? compiler->draw_offsets + compiler->draw_capacity : NULL, compiler);
+	if (result.code == GFX_OK)
 		compiler->map_count = map_count;
-		compiler->map_capacity = map_capacity;
-	} else {
-		free(map);
-	}
 	compiler->last_result = result;
 	return result.code;
+
+allocation_failed:
+	out_stream->offset = 0;
+	compiler->last_result = compile_result(GFX_ERROR_OUT_OF_MEMORY, 0, UINT16_MAX);
+	return GFX_ERROR_OUT_OF_MEMORY;
 }
 
 uint32_t gfx_compiler_map_error_offset(const gfx_tier1_compiler_t *compiler, uint32_t output_offset)

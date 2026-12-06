@@ -105,7 +105,15 @@ gfx_result_t gfx_compiler_reset(gfx_tier1_compiler_t *compiler)
 {
 	if (!compiler || !compiler->initialized)
 		return GFX_ERROR_INVALID_ARGUMENT;
+	free(compiler->data_entries);
+	free(compiler->pass_offsets);
+	free(compiler->draw_offsets);
 	free(compiler->map);
+	compiler->data_entries = NULL;
+	compiler->pass_offsets = NULL;
+	compiler->pass_capacity = 0;
+	compiler->draw_offsets = NULL;
+	compiler->draw_capacity = 0;
 	compiler->map = NULL;
 	compiler->map_count = 0;
 	compiler->map_capacity = 0;

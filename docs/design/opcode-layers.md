@@ -113,8 +113,8 @@ coordinate conventions. This mapping is a target, not a verified backend.
 Records use a 4-byte padded in-process layout, not a portable wire format.
 Callers append initialized command bytes directly and define variable data in
 separate stream-local ID records. Callers provide separate non-overlapping
-input and output buffers; the compiler allocates its lookup table, workspace,
-and a source map for the latest compilation.
+input and output buffers; the compiler owns and reuses its lookup table,
+workspace, and source-map storage until reset or destruction.
 Compilation copies data definitions and prefix records. Input remains immutable
 during compilation; output and map remain
 immutable through execution and error reporting. Compilation failure publishes

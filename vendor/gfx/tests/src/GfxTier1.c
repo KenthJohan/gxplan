@@ -649,7 +649,7 @@ void GfxTier1_test_stateful_lifecycle(void)
 
 void GfxTier1_test_compile_api(void)
 {
-	uint8_t input_bytes[64], output_bytes[128];
+	uint8_t input_bytes[1024], output_bytes[2048];
 	gfx_bytebuf_t input = {input_bytes, 0, sizeof(input_bytes)};
 	gfx_bytebuf_t output = {output_bytes, 0, sizeof(output_bytes)};
 	gfx_tier1_pipeline_state_t pipelines[8], staging[8];
@@ -679,5 +679,78 @@ void GfxTier1_test_compile_api(void)
 	test_assert(gfx_cmd_push(&input, &nop) == GFX_OK);
 	test_assert(gfx_tier1_compile(&compiler, &input, &output) == GFX_OK);
 	test_assert(compiler.map_count == 1 && compiler.map[0].input_opcode == GFX_OP_LL_NOP);
+
+	pipelines[2] = (gfx_tier1_pipeline_state_t){.alive = true, .vertex_stride = 4};
+	uint32_t vertices[] = {1, 2, 3};
+	gfx_bytebuf_reset(&input);
+	push_pass(&input, 1, 1, 0);
+	data.bytes = vertices;
+	data.size = sizeof(vertices);
+	test_assert(gfx_cmd_push(&input, &data) == GFX_OK);
+	gfx_hl_draw_packet_t draw = {
+		.header = {GFX_OP_HL_DRAW_PACKET, 0, sizeof(draw)}, .pass_id = 1,
+		.pipeline_id = 2, .vertex_data_id = 1, .vertex_count = 3
+	};
+	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
+	submit(&input);
+	test_assert(gfx_tier1_compile(&compiler, &input, &output) == GFX_OK);
+	gfx_data_entry_t *saved_entries = compiler.data_entries;
+	uint32_t *saved_passes = compiler.pass_offsets, *saved_draws = compiler.draw_offsets;
+	gfx_source_map_entry_t *saved_map = compiler.map;
+	uint32_t saved_pass_capacity = compiler.pass_capacity, saved_draw_capacity = compiler.draw_capacity;
+	uint32_t saved_map_capacity = compiler.map_capacity;
+	test_assert(saved_entries && saved_passes && saved_draws && saved_map);
+	test_assert(gfx_tier1_compile(&compiler, &input, &output) == GFX_OK);
+	test_assert(compiler.data_entries == saved_entries && compiler.pass_offsets == saved_passes &&
+		compiler.draw_offsets == saved_draws && compiler.map == saved_map);
+	test_assert(compiler.pass_capacity == saved_pass_capacity && compiler.draw_capacity == saved_draw_capacity &&
+		compiler.map_capacity == saved_map_capacity);
+
+	const void *retained[] = {
+		compiler.data_entries, compiler.pass_offsets, compiler.draw_offsets,
+		compiler.draw_offsets + compiler.draw_capacity, compiler.map
+	};
+	uint32_t saved_map_count = compiler.map_count, saved_output_offset = output.offset;
+	for (uint32_t i = 0; i < sizeof(retained) / sizeof(retained[0]); i++) {
+		gfx_bytebuf_reset(&input);
+		data.bytes = retained[i];
+		data.size = sizeof(uint32_t);
+		test_assert(gfx_cmd_push(&input, &data) == GFX_OK);
+		test_assert(gfx_tier1_compile(&compiler, &input, &output) == GFX_ERROR_INVALID_ARGUMENT);
+		test_assert(compiler.map == saved_map && compiler.map_count == saved_map_count && output.offset == saved_output_offset);
+		gfx_bytebuf_t aliased_output = {.buf = (uint8_t *)retained[i], .offset = 4, .capacity = 4};
+		test_assert(gfx_tier1_compile(&compiler, &input, &aliased_output) == GFX_ERROR_INVALID_ARGUMENT);
+		test_assert(compiler.map == saved_map && compiler.map_count == saved_map_count && aliased_output.offset == 4);
+	}
+
+	gfx_bytebuf_reset(&input);
+	push_pass(&input, 1, 1, 0);
+	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
+	submit(&input);
+	test_assert(gfx_tier1_compile(&compiler, &input, &output) == GFX_ERROR_INVALID_HANDLE);
+	test_assert(output.offset == 0 && compiler.map_count == 0);
+
+	gfx_bytebuf_reset(&input);
+	push_pass(&input, 1, 1, 0);
+	push_pass(&input, 2, 1, 1);
+	data.bytes = vertices;
+	data.size = sizeof(vertices);
+	test_assert(gfx_cmd_push(&input, &data) == GFX_OK);
+	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
+	draw.pass_id = 2;
+	test_assert(gfx_cmd_push(&input, &draw) == GFX_OK);
+	submit(&input);
+	test_assert(gfx_tier1_compile(&compiler, &input, &output) == GFX_OK);
+	test_assert(compiler.pass_capacity >= 2 && compiler.draw_capacity >= 2);
+	saved_entries = compiler.data_entries;
+	saved_passes = compiler.pass_offsets;
+	saved_draws = compiler.draw_offsets;
+	saved_map = compiler.map;
+	test_assert(gfx_tier1_compile(&compiler, &input, &output) == GFX_OK);
+	test_assert(compiler.data_entries == saved_entries && compiler.pass_offsets == saved_passes &&
+		compiler.draw_offsets == saved_draws && compiler.map == saved_map);
+	test_assert(gfx_compiler_reset(&compiler) == GFX_OK);
+	test_assert(!compiler.data_entries && !compiler.pass_offsets && !compiler.draw_offsets && !compiler.map);
+	test_assert(!compiler.pass_capacity && !compiler.draw_capacity && !compiler.map_capacity && !compiler.map_count);
 	test_assert(gfx_tier1_compiler_destroy(&compiler) == GFX_OK);
 }

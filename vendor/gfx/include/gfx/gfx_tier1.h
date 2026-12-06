@@ -46,7 +46,12 @@ typedef struct {
 	uint32_t data_layout_capacity; ///< Number of data layout entries.
 	gfx_handle_t scratch_buffer_id; ///< Reserved transient vertex buffer.
 	uint32_t scratch_capacity; ///< Persistent high-water allocation size.
-	gfx_source_map_entry_t *map; ///< Compiler-owned source map for the latest successful compile.
+	gfx_data_entry_t *data_entries; ///< Compiler-owned data table storage.
+	uint32_t *pass_offsets; ///< Compiler-owned pass workspace.
+	uint32_t pass_capacity; ///< Allocated pass workspace entries.
+	uint32_t *draw_offsets; ///< Compiler-owned draw and packed-offset workspace.
+	uint32_t draw_capacity; ///< Allocated draw workspace entries.
+	gfx_source_map_entry_t *map; ///< Compiler-owned source map storage.
 	uint32_t map_count; ///< Number of source-map entries.
 	uint32_t map_capacity; ///< Allocated source-map entries.
 	gfx_validation_result_t last_result; ///< Diagnostic for the most recent compilation.
@@ -146,7 +151,7 @@ gfx_validation_result_t gfx_tier1_workspace_size(const void *input, uint32_t siz
  */
 gfx_result_t gfx_tier1_compiler_init(gfx_tier1_compiler_t *compiler, gfx_tier1_pipeline_state_t *pipelines, gfx_tier1_pipeline_state_t *pipeline_staging, uint32_t pipeline_capacity, gfx_layout_id_t *data_layout_ids, uint32_t data_layout_capacity, gfx_handle_t scratch_buffer_id);
 
-/** Reset compiler state while preserving its configuration and storage.
+/** Reset compiler state and release compiler-owned storage, preserving configuration.
  * The associated backend must have been destroyed before reset.
  */
 gfx_result_t gfx_compiler_reset(gfx_tier1_compiler_t *compiler);
@@ -192,6 +197,8 @@ gfx_validation_result_t gfx_tier1_validate(const void *input, uint32_t size, gfx
  * must not change compiler-tracked pipeline or scratch-buffer state.
  * A compile attempt invalidates the previous source map once argument and
  * storage checks succeed; early argument or alias errors leave it unchanged.
+ * Compiler-owned storage may be retained and reused until reset or destruction.
+ * Only the first map_count source-map entries are valid.
  * On failure, output is logically empty except when invalid storage aliases
  * are rejected before modification. Details are available in last_result
  * unless the compiler or its storage aliases an argument.
